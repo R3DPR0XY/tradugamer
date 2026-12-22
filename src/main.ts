@@ -13,7 +13,7 @@ import { installOllamaFetch, listModels, pickModel, pickVision, preloadModel, sy
 import { initSceneView } from "./scene-view.ts";
 import { initSettingsView } from "./settings-view.ts";
 import { loadData, saveData, type Data } from "./store.ts";
-import { LANGUAGES, splitsSlang, translate, type Gender, type Lang, type Mode, type Note, type Tone, type TranslationResult } from "./translator.ts";
+import { LANGUAGES, splitsSlang, translate, warmUp, type Gender, type Lang, type Mode, type Note, type Tone, type TranslationResult } from "./translator.ts";
 
 installOllamaFetch();
 const { data, warning } = await loadData();
@@ -63,9 +63,9 @@ function setStatus(next: Status) {
   $("status-text").textContent = STATUS[next];
   $("retry").hidden = next === "loading" || next === "ready" || next === "unloaded";
   $("unload").hidden = next !== "ready";
-  // O Ollama solta o modelo sozinho depois do keep_alive de 10 minutos.
+  // O Ollama solta o modelo sozinho depois do keep_alive de 30 minutos.
   clearTimeout(idleTimer);
-  if (next === "ready") idleTimer = window.setTimeout(() => setStatus("unloaded"), 10 * 60_000);
+  if (next === "ready") idleTimer = window.setTimeout(() => setStatus("unloaded"), 30 * 60_000);
   $("help-off").hidden = next !== "off";
   $("help-nomodel").hidden = next !== "nomodel";
   if (running) showWaiting();
@@ -77,7 +77,9 @@ async function load(name: string) {
   setStatus("loading");
   try {
     await preloadModel(data.baseUrl, name);
-    if (id === connection) setStatus("ready");
+    if (id !== connection) return;
+    setStatus("ready");
+    if (!running) void warmUp({ text: "oi", source: currentSource(), target: currentTarget(), mode: data.mode, tone: data.tone, glossary: data.glossary, gender: data.gender }, { baseUrl: data.baseUrl, model: name }).catch(() => {});
   } catch {
     if (id === connection) setStatus("error");
   }
@@ -181,8 +183,10 @@ function noteRow(note: Note, lang: Lang | "") {
   item.append(el("strong", "", note.term), el("span", "", note.meaning));
   if (lang) {
     const saved = hasEntry(data.glossary, { term: note.term, lang });
-    const button = el("button", "", saved ? "Salvo" : "Salvar no glossário");
+    const button = el("button", "add");
     button.type = "button";
+    button.title = saved ? "Já está no glossário" : "Salvar no glossário";
+    button.setAttribute("aria-label", `${button.title}: ${note.term}`);
     button.disabled = saved;
     button.onclick = () => {
       data.glossary = [...data.glossary, { term: note.term, meaning: note.meaning, lang }];
@@ -486,9 +490,9 @@ input.oninput = (event) => {
   }
   if ((event as InputEvent).isComposing) return;
   // Colar já traz o texto pronto; digitando, espera a pausa.
-  scheduleRun((event as InputEvent).inputType === "insertFromPaste" ? 0 : 700, true);
+  scheduleRun((event as InputEvent).inputType === "insertFromPaste" ? 0 : 500, true);
 };
-input.addEventListener("compositionend", () => scheduleRun(700, true));
+input.addEventListener("compositionend", () => scheduleRun(500, true));
 document.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !$("view-translate").hidden) {
     event.preventDefault();

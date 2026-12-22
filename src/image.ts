@@ -34,7 +34,7 @@ export async function readChat(base64: string, opts: { baseUrl: string; model: s
     stream: false,
     format: SCHEMA,
     think: false,
-    keep_alive: "10m",
+    keep_alive: "30m",
     // O mesmo num_ctx da tradução: mudar o valor faz o Ollama recarregar o modelo.
     options: { temperature: 0, num_ctx: 4096, num_predict: 2048 },
     messages: [{ role: "user", content: PROMPT, images: [base64] }],

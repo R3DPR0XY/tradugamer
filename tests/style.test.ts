@@ -95,3 +95,8 @@ test("nick em chinês vai e volta igual", () => {
   assert.equal(hideNicks("oi 小星 e 小雨", nicks), "oi Nyx1 e Nyx2");
   assert.equal(showNicks("hey nyx1 and Nyx2, nyx9", nicks), "hey 小星 and 小雨, nyx9");
 });
+
+test("vírgula do cumprimento volta", () => {
+  assert.equal(matchStyle("Oi, Ana! Tudo bem?", "Hey Ana! How are you?", "en"), "Hey, Ana! How are you?");
+  assert.equal(matchStyle("Oi Ana!", "Hey Ana!", "en"), "Hey Ana!");
+});

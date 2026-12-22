@@ -114,7 +114,16 @@ export function matchEnding(original: string, output: string): string {
 export const noSemicolon = (text: string): string =>
   text.replace(/；/gu, "，").replace(/(?<=[^\s;])[ \t]*;(?=\s|$)/gu, ",").replace(/(?<!\S*\/\S*)(?<=\p{L}{2});(?=\p{L}{2})/gu, ", ");
 
+/** "Oi, Ana!" perdia a vírgula: "Hey Ana!". */
+const greetingComma = (original: string, output: string): string => {
+  const name = /^\s*\p{L}+, (\p{Lu}[\p{L}\p{N}_]+)/u.exec(original)?.[1];
+  return name ? output.replace(new RegExp(`^(\\p{L}+) (?=${name}(?![\\p{L}\\p{N}_]))`, "u"), "$1, ") : output;
+};
+
 export function matchStyle(original: string, output: string, target: Lang, complete = true): string {
+  output = greetingComma(original, output);
+  // O modelo corta o verbo da narração: "/me sonrí de lado".
+  if (target === "es" && /(?<!\p{L})sorri(?!\p{L})/iu.test(original)) output = output.replace(/(?<!\p{L}|yo )sonrí(?!\p{L})/giu, "sonríe");
   if (!output) return output;
   let text = restoreLines(output);
   if (target !== "zh") text = asciiMarks(text);

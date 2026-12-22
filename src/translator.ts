@@ -210,6 +210,8 @@ export function plainMissing(text: string): string {
 
 /** Expressões que o modelo traduzia ao pé da letra mesmo com a dica; vão já em português simples. */
 const PLAIN: [RegExp, string][] = [
+  // "Trade" é palavra de jogo e o corretor a respeita, mas "mais trade?" é "mais tarde?".
+  [/(?<!\p{L})(mais|\+) trade(?=\s*(?:[?.!,]|$))/giu, "mais tarde"],
   // "Amou e ama" saía "loves and loves".
   [/(?<!\p{L})(\p{L}{2,})ou e (\1a)(?!\p{L})/giu, "$1ou e ainda $2"],
   [/(?<!\p{L})(?:uma |um )?ressu(?!\p{L})/giu, "Resurgence"],
@@ -242,6 +244,8 @@ const PLAIN_FROM: Partial<Record<Lang, [RegExp, string][]>> = {
     [/(?<!\p{L})wut(?!\p{L})/giu, "what"],
     [/(?<![\p{L}.])np(?=,? i(?!\p{L}))/giu, "no problem,"],
     [/(?<!\p{L})(?:i'm |im )?afk (?:for )?(?=\d)/giu, "i'll be away for "],
+    [/(?<!\p{L})(?:i'm|im|i am) afk(?!\p{L})/giu, "i'm away from the keyboard"],
+    [/(?<!\p{L})(you|u) turn me on(?!\p{L}| (?:to|by))/giu, "$1 make me horny"],
     [/(?<!\p{L})you lost me(?=\s*(?:[,.!?]|xd|lol|lmao|haha|there|$))/giu, "i didn't understand"],
     [/(?<!\p{L})gib(?!\p{L})/giu, "give me"],
     [/(?<!\p{L})ye(?!\p{L})/giu, "yeah"],
@@ -318,28 +322,30 @@ function copiedPhrases(translation: string, original: string): string[] {
   return pairs.filter((p) => !findCommon(p, "").length && containsTerm(translation, p));
 }
 
-function buildExample(req: TranslationRequest) {
+function buildExample(req: TranslationRequest, draft: boolean) {
+  const drop = new Set([...(req.mode === "send" ? ["intent", "notes"] : []), ...(draft ? [] : ["literal"])]);
+  const answer = (json: object) => JSON.stringify(json, (key, value) => (drop.has(key) ? undefined : value));
   // Os exemplos têm gíria e palavrão; em outros tons eles puxariam o resultado para o lado errado.
   if (req.narration) {
     const example = narrationExample(req);
     if (!example) return [];
     return [
       { role: "user", content: wrapText(example.text, req.target) },
-      { role: "assistant", content: JSON.stringify(example.json) },
+      { role: "assistant", content: answer(example.json) },
     ];
   }
   if (req.tone !== "slang") return [];
   if (req.target === "pt") {
     return [
       { role: "user", content: wrapText(RECEIVED_EXAMPLE.text, "pt") },
-      { role: "assistant", content: JSON.stringify({ ...RECEIVED_EXAMPLE.json, intent: req.mode === "received" ? RECEIVED_EXAMPLE.json.intent : "" }) },
+      { role: "assistant", content: answer({ ...RECEIVED_EXAMPLE.json, intent: req.mode === "received" ? RECEIVED_EXAMPLE.json.intent : "" }) },
     ];
   }
   const e = EXAMPLES[req.target];
   return [
-    ...(req.target === "en" ? [{ role: "user", content: wrapText(STYLE_EXAMPLE.text, "en") }, { role: "assistant", content: JSON.stringify(STYLE_EXAMPLE.json) }] : []),
+    ...(req.target === "en" ? [{ role: "user", content: wrapText(STYLE_EXAMPLE.text, "en") }, { role: "assistant", content: answer(STYLE_EXAMPLE.json) }] : []),
     { role: "user", content: wrapText(e.pt, req.target) },
-    { role: "assistant", content: JSON.stringify({ detected: "pt", literal: e.literal, translation: e.translation, alternative: e.alternative, intent: "", notes: [{ term: e.term, meaning: e.meaning }] }) },
+    { role: "assistant", content: answer({ detected: "pt", literal: e.literal, translation: e.translation, alternative: e.alternative, intent: "", notes: [{ term: e.term, meaning: e.meaning }] }) },
   ];
 }
 
@@ -386,15 +392,16 @@ function sensationRule(req: TranslationRequest): string {
   return `- "que delícia" / "que gostoso" said to a person about touch means it feels good (English: "that feels so good"), never "delicious". About food it does mean delicious. "gostosa/gostoso" describing a person means hot, sexy.`;
 }
 
+const SMALL_GLOSSARY = 30;
 /** Glossário grande não cabe na memória do modelo: aí vai só o que tem a ver com o texto. */
 export function relevantGlossary(glossary: GlossaryEntry[], text: string): GlossaryEntry[] {
-  if (glossary.length <= 30) return glossary;
+  if (glossary.length <= SMALL_GLOSSARY) return glossary;
   return glossary
     .filter((g) => containsTerm(text, g.term) || g.meaning.split(/[^\p{L}\p{N}]+/u).some((w) => w.length > 3 && containsTerm(text, w)))
     .slice(0, 30);
 }
 
-export function buildSystemPrompt(req: TranslationRequest): string {
+export function buildSystemPrompt(req: TranslationRequest, draft = true): string {
   const target = EN_NAMES[req.target];
   const source = req.source === "auto" ? "the language you detect" : EN_NAMES[req.source];
   const lines = [
@@ -410,7 +417,6 @@ export function buildSystemPrompt(req: TranslationRequest): string {
     "- The original is typed fast in a chat and may have typos, swapped letters or missing accents. Work out the intended word from the context and translate that. Your own text must have no spelling or grammar mistakes, apart from deliberate slang.",
     "- Punctuation: keep every comma, period, question mark, exclamation mark, ellipsis and quotation mark of the original in the matching place, and add the commas the target language needs. Never merge or drop sentences.",
     "- Capitalization: follow the original. Names and nicknames are copied letter by letter and are never translated.",
-    ...(req.text.includes("\n") ? ["- The mark ⏎ is a line break: keep every ⏎ in the matching place."] : []),
     "- Copy emojis, kaomojis, @names, links and line breaks as they are.",
     ...(splitsSlang(req)
       ? [
@@ -420,7 +426,7 @@ export function buildSystemPrompt(req: TranslationRequest): string {
         ]
       : [`- Tone: ${TONES[req.tone]}`]),
     "- Profanity and adult content: keep every swear word and sexual expression with the same strength in the target language. Never soften, skip or censor with asterisks. Do not add swear words the original does not have.",
-    '- "literal" is a hidden word-for-word draft. "translation" is the final text: fix everything in the draft that sounds translated, stiff or odd to a native. If the draft already sounds native, keep it.',
+    ...(draft ? ['- "literal" is a hidden word-for-word draft. "translation" is the final text: fix everything in the draft that sounds translated, stiff or odd to a native. If the draft already sounds native, keep it.'] : []),
     ...(splitsSlang(req) ? [] : [`- "alternative" is a different natural wording with the same meaning.`]),
   ];
   if (req.narration) {
@@ -439,8 +445,6 @@ export function buildSystemPrompt(req: TranslationRequest): string {
       lines.push(`- The person reading this message is ${man ? "a man" : "a woman"}: use ${man ? "masculine" : "feminine"} forms for "you".`);
     }
   }
-  const sensation = sensationRule(req);
-  if (sensation) lines.push(sensation);
   if (req.target === "en" && !req.narration) {
     lines.push('- Portuguese and Spanish drop the subject; English needs it: "gostou?" -> "did you like it?" or "you like it?", never "liked it?".');
   }
@@ -452,14 +456,28 @@ export function buildSystemPrompt(req: TranslationRequest): string {
       `- "intent": one short sentence in Brazilian Portuguese about what the person means and their mood (flertando, brincando, irritada, sendo irônica, neutra...).`,
       `- "notes": explain in Brazilian Portuguese each slang term, abbreviation or meaningful emoji that appears in the ORIGINAL text. "term" is copied exactly from the original.`,
     );
-  } else {
-    lines.push(
-      `- "intent": empty string.`,
-      `- "notes": each slang term or abbreviation you used in YOUR translation, with its meaning in Brazilian Portuguese. "term" is copied exactly from your translation.`,
-    );
+    lines.push(`- If there is no slang, "notes" is an empty list. Never explain ordinary words.`);
   }
-  lines.push(`- If there is no slang, "notes" is an empty list. Never explain ordinary words.`);
+  // Glossário pequeno vai inteiro e não muda de uma frase para outra.
+  if (req.glossary.length <= SMALL_GLOSSARY) lines.push(...glossaryLines(req.glossary));
+  return lines.join("\n");
+}
 
+const glossaryLines = (list: GlossaryEntry[]): string[] =>
+  list.length
+    ? ["", "User's personal glossary. When a term appears or fits, follow these meanings over your own knowledge:", ...list.map((g) => `- [${EN_NAMES[g.lang]}] ${g.term} = ${g.meaning}`)]
+    : [];
+
+/**
+ * Dicas que dependem do texto. Vão junto dele, no fim: o Ollama reaproveita o começo igual do
+ * pedido anterior, e com a placa de vídeo ocupada por um jogo reler tudo levava segundos.
+ */
+export function buildHints(req: TranslationRequest): string {
+  const target = EN_NAMES[req.target];
+  const lines: string[] = [];
+  if (req.text.includes("\n")) lines.push("- The mark ⏎ is a line break: keep every ⏎ in the matching place.");
+  const sensation = sensationRule(req);
+  if (sensation) lines.push(sensation);
   const known = knownSourceSlang(req);
   if (known.length) {
     lines.push("", `Slang found in this text, explained in Portuguese. Never translate them word by word. Replace each one with an equivalent a native would type in ${target}; do not copy the term itself:`);
@@ -477,12 +495,8 @@ export function buildSystemPrompt(req: TranslationRequest): string {
     for (const n of suggestions) lines.push(`- ${n.term} = ${n.meaning}`);
   }
 
-  const glossary = relevantGlossary(req.glossary, req.text);
-  if (glossary.length) {
-    lines.push("", "User's personal glossary. When a term appears or fits, follow these meanings over your own knowledge:");
-    for (const g of glossary) lines.push(`- [${EN_NAMES[g.lang]}] ${g.term} = ${g.meaning}`);
-  }
-  return lines.join("\n");
+  if (req.glossary.length > SMALL_GLOSSARY) lines.push(...glossaryLines(relevantGlossary(req.glossary, req.text)));
+  return lines.join("\n").trim();
 }
 
 const RESPONSE_SCHEMA = {
@@ -505,6 +519,19 @@ const RESPONSE_SCHEMA = {
   },
   required: ["detected", "literal", "translation", "alternative", "intent", "notes"],
 };
+/** Ao mandar, intenção não existe e as gírias são explicadas pelo dicionário: escrever isso só gastaria tempo. */
+const { intent: _intent, notes: _notes, ...SEND_FIELDS } = RESPONSE_SCHEMA.properties;
+const SEND_SCHEMA = { ...RESPONSE_SCHEMA, properties: SEND_FIELDS, required: Object.keys(SEND_FIELDS) };
+const withoutDraft = ({ properties: { literal: _literal, ...properties } }: typeof RESPONSE_SCHEMA | typeof SEND_SCHEMA) => ({
+  type: "object",
+  properties,
+  required: Object.keys(properties),
+});
+
+/** Abaixo de 45 palavras-pedaço por segundo, um jogo está usando a placa (ou não há placa). Livre, ela passa de 100. */
+export const nextHurry = (hurry: boolean, perSecond: number): boolean => (hurry ? perSecond < 80 : perSecond < 45);
+/** Com pressa, o rascunho escondido sai: a tradução fica um pouco menos solta, mas chega bem antes. */
+let hurry = false;
 
 export function stripThink(raw: string): string {
   return raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trimStart();
@@ -562,7 +589,7 @@ export async function chat(messages: Message[], req: TranslationRequest, opts: O
     stream: true,
     format,
     think: false,
-    keep_alive: "10m",
+    keep_alive: "30m",
     options: { temperature, num_ctx: 4096 },
     messages,
   };
@@ -604,6 +631,8 @@ export async function chat(messages: Message[], req: TranslationRequest, opts: O
     const chunk = JSON.parse(line);
     if (chunk.error) throw new Error(`O Ollama devolveu um erro: ${chunk.error}`);
     raw += chunk.message?.content ?? "";
+    // Resposta curta demais não mede nada.
+    if (chunk.done && chunk.eval_count >= 15 && chunk.eval_duration) hurry = nextHurry(hurry, chunk.eval_count / (chunk.eval_duration / 1e9));
   };
   for (;;) {
     const { done, value } = await reader.read();
@@ -693,6 +722,23 @@ export function splitLong(text: string, max = CHUNK): string[] {
   return current ? [...chunks, current] : chunks;
 }
 
+/** Deixa as instruções já lidas pelo Ollama, para a primeira tradução não pagar por isso. */
+export async function warmUp(req: TranslationRequest, opts: OllamaOptions): Promise<void> {
+  await fetch(`${opts.baseUrl.replace(/\/+$/, "")}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: opts.model,
+      stream: false,
+      think: false,
+      keep_alive: "30m",
+      options: { num_ctx: 4096, num_predict: 1 },
+      messages: [{ role: "system", content: buildSystemPrompt(req, !hurry) }, ...buildExample(req, !hurry), { role: "user", content: wrapText("oi", req.target) }],
+    }),
+    signal: opts.signal,
+  }).then((res) => res.text());
+}
+
 /** Traduz textos de qualquer tamanho: os longos vão em blocos, que cabem na memória do modelo. */
 export async function translate(req: TranslationRequest, opts: OllamaOptions): Promise<TranslationResult> {
   const chunks = splitLong(req.text);
@@ -749,11 +795,15 @@ async function translateOne(req: TranslationRequest, opts: OllamaOptions): Promi
 }
 
 async function translateBody(req: TranslationRequest, opts: OllamaOptions): Promise<TranslationResult> {
-  const system = { role: "system", content: buildSystemPrompt(req) };
-  const ask = { role: "user", content: wrapText(prepare(req), req.target) };
-  let raw = await chat([system, ...buildExample(req), ask], req, opts);
+  const draft = !hurry;
+  const system = { role: "system", content: buildSystemPrompt(req, draft) };
+  const full = req.mode === "send" ? SEND_SCHEMA : RESPONSE_SCHEMA;
+  const format = draft ? full : withoutDraft(full);
+  const hints = buildHints(req);
+  const ask = { role: "user", content: `${wrapText(prepare(req), req.target)}${hints && `\n\n${hints}`}` };
+  let raw = await chat([system, ...buildExample(req, draft), ask], req, opts, format);
   // Modelo pequeno às vezes devolve o exemplo no lugar da tradução; aí vai sem exemplo.
-  if (copiedExample(parseResult(raw, req.target), req)) raw = await chat([system, ask], req, opts);
+  if (copiedExample(parseResult(raw, req.target), req)) raw = await chat([system, ask], req, opts, format);
   let result = parseResult(raw, req.target);
 
   // Uma única segunda chance, e só quando sobrou gíria do original.
@@ -767,7 +817,7 @@ async function translateBody(req: TranslationRequest, opts: OllamaOptions): Prom
       { role: "user", content: `You left these untranslated: ${left.join(", ")}. Send the full JSON again with them replaced by natural ${EN_NAMES[req.target]} equivalents. Change nothing else.` },
     ];
     try {
-      const second = parseResult(await chat(messages, req, opts), req.target);
+      const second = parseResult(await chat(messages, req, opts, format), req.target);
       if (!copiedExample(second, req) && untranslated(`${second.translation}\n${second.alternative}`, req).length < left.length) result = second;
     } catch (e) {
       if (opts.signal?.aborted) throw e;

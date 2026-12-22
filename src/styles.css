@@ -16,7 +16,7 @@
   --on-accent: #fff;
   --focus: #fff;
   --r-panel: 20px;
-  --r-bubble: 22px;
+  --r-bubble: 24px;
   --r-control: 10px;
   font: 14px/1.5 "Onest Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --i-copy: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="3"/><path d="M5 15a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 1"/></svg>');
@@ -92,6 +92,8 @@ nav { display: flex; gap: 4px; }
 nav button { background: none; color: var(--muted); }
 nav button[aria-current="true"] { background: var(--raised); color: var(--text); }
 .connection { margin-left: auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
+#unload { background: none; color: var(--muted); font-weight: 400; }
+#unload:hover { color: var(--text); }
 .gear, #quick-close, .favorite { flex: none; width: 36px; padding: 0; background: none; color: var(--muted); }
 :is(.gear, #quick-close, .favorite)::before { content: ""; display: block; width: 19px; height: 19px; margin: auto; background: currentColor; mask: var(--icon) center / contain no-repeat; }
 :is(.gear, #quick-close, .favorite):hover { color: var(--text); }
@@ -127,6 +129,8 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0
 
 .columns { position: relative; flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr)); gap: 12px; }
 .column { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-radius: var(--r-panel); overflow: hidden; }
+/* Escrever é papel em branco; a resposta é o chat. */
+.column:first-child { background: none; box-shadow: inset 0 0 0 1px var(--line); }
 .column:first-child:focus-within { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .bar { display: flex; align-items: center; gap: 12px; padding: 14px 16px; min-height: 64px; }
 .column:last-child .bar { padding-left: 36px; }
@@ -135,7 +139,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0
 #swap:hover:not(:disabled)::before { transform: rotate(180deg); }
 #swap:disabled { opacity: 1; color: var(--line-strong); }
 
-textarea { flex: 1; min-height: 0; resize: none; background: none; padding: 8px 22px; font-size: 19px; line-height: 1.45; }
+textarea { flex: 1; min-height: 0; resize: none; background: none; padding: 10px 24px; font-size: 22px; line-height: 1.4; letter-spacing: -0.005em; }
 textarea:focus-visible { outline: none; }
 #corrected-block { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0 16px; padding: 10px 10px 10px 14px; border-radius: 14px; background: var(--raised); max-height: 35%; overflow-y: auto; overflow-wrap: anywhere; }
 #corrected-block button { flex: none; height: 32px; background: var(--hover); }
@@ -147,11 +151,13 @@ textarea:focus-visible { outline: none; }
 .result.outdated { opacity: 0.4; }
 .message { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .bubble { max-width: 92%; padding: 12px 18px; border-radius: var(--r-bubble); background: var(--hover); line-height: 1.4; }
-#output { font-size: 19px; border-bottom-left-radius: 5px; }
+#output { font-size: 22px; line-height: 1.35; border-bottom-left-radius: 5px; }
 #output:not(.muted):not(:empty) { transform-origin: bottom left; animation: pop 0.18s ease-out; }
-#output:empty { background: none; padding: 0; color: var(--muted); max-width: 34ch; }
+#copy { background: var(--text); color: var(--bg); font-weight: 600; }
+#copy:hover:not(:disabled) { background: var(--text); opacity: 0.88; }
+#output:empty { background: none; padding: 0; font-size: 19px; color: var(--muted); max-width: 34ch; }
 #output:empty::before { content: "Cole o que te mandaram e veja o que a pessoa quis dizer."; }
-#alternative { background: none; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 16px; border-bottom-left-radius: 5px; }
+#alternative { background: none; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 18px; border-bottom-left-radius: 5px; }
 @keyframes pop { from { transform: scale(0.94); opacity: 0; } }
 
 [data-mode="send"] .message { align-items: flex-end; }
@@ -167,10 +173,10 @@ textarea:focus-visible { outline: none; }
 #notes li:first-child { border-top: 0; }
 #notes strong { font-size: 15px; font-weight: 650; }
 #notes span { grid-column: 1; color: var(--muted); }
-#notes button { grid-area: 1 / 2 / span 2; height: 32px; padding: 0 12px; font-size: 13px; }
-#notes button::before { content: ""; display: inline-block; width: 13px; height: 13px; margin-right: 6px; vertical-align: -2px; background: currentColor; mask: var(--i-plus) center / contain no-repeat; }
-#notes button:disabled { background: none; opacity: 1; color: var(--muted); }
-#notes button:disabled::before { mask-image: var(--i-check); }
+.add { grid-area: 1 / 2 / span 2; width: 32px; height: 32px; padding: 0; border-radius: 50%; }
+.add::before { content: ""; display: block; width: 14px; height: 14px; margin: auto; background: currentColor; mask: var(--i-plus) center / contain no-repeat; }
+.add:disabled { background: none; opacity: 1; color: var(--muted); }
+.add:disabled::before { mask-image: var(--i-check); }
 
 /* ---------- Modo /me ---------- */
 #view-scene .field + .field { margin-left: 0; }

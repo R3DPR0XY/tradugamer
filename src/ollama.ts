@@ -66,7 +66,7 @@ export async function preloadModel(baseUrl: string, model: string): Promise<void
   const res = await fetch(endpoint(baseUrl, "/api/generate"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model, keep_alive: "10m", options: { num_ctx: 4096 } }),
+    body: JSON.stringify({ model, keep_alive: "30m", options: { num_ctx: 4096 } }),
   });
   const text = await res.text();
   if (!res.ok) throw new Error(text);

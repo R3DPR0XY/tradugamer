@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addSubject, buildSystemPrompt, copiedExample, fixNotes, parseResult, plainMissing, readPartialString, splitCommand, splitQuotes, stripThink, untranslated, type TranslationRequest } from "../src/translator.ts";
+import { addSubject, buildHints, buildSystemPrompt, copiedExample, fixNotes, nextHurry, parseResult, plainMissing, readPartialString, splitCommand, splitQuotes, stripThink, translate, untranslated, type TranslationRequest } from "../src/translator.ts";
 import { COMMON, EMOJI, SLANG, containsTerm, findSlang, replaceLeftovers, suggestSlang } from "../src/slang.ts";
 import { guessLang } from "../src/language.ts";
 
@@ -34,6 +34,15 @@ test("glossário e palavrões entram no prompt", () => {
   const p = buildSystemPrompt({ ...base, glossary: [{ term: "mlk", meaning: "moleque", lang: "pt" }] });
   assert.match(p, /mlk = moleque/);
   assert.match(p, /Never soften/);
+});
+
+test("o começo do pedido não muda com o texto, para o Ollama reaproveitar", () => {
+  const glossary = Array.from({ length: 40 }, (_, i) => ({ term: `termo${i}`, meaning: `coisa${i}`, lang: "en" as const }));
+  for (const list of [[], glossary.slice(0, 5), glossary]) {
+    const p = (text: string) => buildSystemPrompt({ ...base, target: "en", source: "pt", text, glossary: list });
+    assert.equal(p("mano que delícia, bora\nranked termo3"), p("bom dia"));
+  }
+  assert.match(buildHints({ ...base, target: "en", source: "pt", text: "usa o termo3", glossary }), /termo3 = coisa3/);
 });
 
 test("notas: corrige pelo dicionário e descarta o que não está no texto", () => {
@@ -99,11 +108,12 @@ test("separa comando de chat do texto", () => {
 });
 
 test("regra de sensação e gênero só entram quando cabem", () => {
-  const p = (r: Partial<TranslationRequest>) => buildSystemPrompt({ ...base, target: "pt", mode: "received", ...r });
+  const make = (build: typeof buildHints) => (r: Partial<TranslationRequest>) => build({ ...base, target: "pt", mode: "received", ...r });
+  const p = make(buildHints);
   assert.match(p({ text: "babe, that feels amazing" }), /que delícia/);
   assert.doesNotMatch(p({ text: "gg, nice game" }), /que delícia/);
   assert.match(buildSystemPrompt({ ...base, target: "en", gender: "m", narration: true }), /never "their"/);
-  assert.doesNotMatch(p({ text: "oi" }), /masculine|feminine/);
+  assert.doesNotMatch(make(buildSystemPrompt)({ text: "oi" }), /masculine|feminine/);
 });
 
 test("gíria que sobrou vira a equivalente do destino", () => {
@@ -135,4 +145,29 @@ test("pergunta sem sujeito ganha você", () => {
   assert.equal(addSubject("oi. quer jogar?"), "oi. você quer jogar?");
   assert.equal(addSubject("ela gostou? sim."), "ela gostou? sim.");
   assert.equal(addSubject("quer saber, cansei. bora?"), "quer saber, cansei. bora?");
+});
+
+test("placa ocupada liga o jeito rápido, e só uma boa folga desliga", () => {
+  assert.equal(nextHurry(false, 120), false);
+  assert.equal(nextHurry(false, 20), true);
+  assert.equal(nextHurry(true, 60), true);
+  assert.equal(nextHurry(true, 100), false);
+  assert.doesNotMatch(buildSystemPrompt({ ...base, target: "en" }, false), /"literal"/);
+});
+
+test("com a placa ocupada, o pedido seguinte sai sem o rascunho", async (t) => {
+  const formats: string[][] = [];
+  let speed = 10;
+  t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => {
+    formats.push(Object.keys(JSON.parse(String(init.body)).format.properties));
+    const content = JSON.stringify({ detected: "pt", translation: "good morning", alternative: "gm" });
+    return new Response(JSON.stringify({ message: { content }, done: true, eval_count: 40, eval_duration: (40 / speed) * 1e9 }) + "\n");
+  });
+  const run = () => translate({ ...base, target: "en", source: "pt", text: "bom dia" }, { baseUrl: "http://x", model: "m", spell: async () => [] });
+  await run();
+  speed = 120;
+  await run();
+  await run();
+  assert.deepEqual(formats.map((f) => f.includes("literal")), [true, false, true]);
+  assert.ok(formats.every((f) => !f.includes("notes")));
 });

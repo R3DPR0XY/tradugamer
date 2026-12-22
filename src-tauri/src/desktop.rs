@@ -15,6 +15,9 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForeground
 pub const MINIMIZED: &str = "--minimized";
 const TRAY: &str = "tray";
 const QUICK: &str = "quick";
+/// Sem placa de vídeo na tela: ela fica livre para o jogo e para o modelo. Tem de ser igual ao
+/// `additionalBrowserArgs` do tauri.conf.json, senão o WebView2 recusa a segunda janela.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu";
 const QUICK_SIZE: (f64, f64) = (460.0, 330.0);
 
 #[derive(Default)]
@@ -144,6 +147,7 @@ fn open_quick(app: &AppHandle, mode: &str) {
         None => {
             let built = WebviewWindowBuilder::new(app, QUICK, WebviewUrl::App("quick.html".into()))
                 .title("Tradugamer")
+                .additional_browser_args(BROWSER_ARGS)
                 .inner_size(QUICK_SIZE.0, QUICK_SIZE.1)
                 .min_inner_size(340.0, 220.0)
                 .decorations(false)

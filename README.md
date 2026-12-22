@@ -16,7 +16,7 @@ Tradutor de chat para quem joga com gente de outros países. Ele adapta gírias,
 
 | Janelinha dos atalhos | Tradução de print |
 |---|---|
-| ![Janelinha com uma mensagem traduzida](docs/janelinha.png) | ![Print de um chat em russo traduzido](docs/print.png) |
+| ![Janelinha com uma mensagem traduzida](docs/janelinha.png) | ![Print de um chat em inglês traduzido](docs/print.png) |
 
 ## Idiomas
 
@@ -46,6 +46,8 @@ O Tradugamer tem estes 9 idiomas:
 O instalador não é assinado, por isso o Windows pode mostrar "O Windows protegeu o computador". Se você confia no projeto, clique em **Mais informações** e em **Executar assim mesmo**. Se preferir, [compile você mesmo](CONTRIBUTING.md#rodar-o-projeto).
 
 Uma placa de vídeo com 6 GB ou mais deixa a tradução rápida. Sem placa também funciona, só que mais devagar.
+
+Se a tradução demorar com o jogo aberto, limite o FPS do jogo (por exemplo, em 60). Sem limite, ele ocupa a placa inteira e o tradutor fica esperando.
 
 ## Atalhos
 
