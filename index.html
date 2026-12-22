@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tradugamer</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header>
+      <h1><svg viewBox="0 0 640 592" aria-hidden="true"><path fill="#c1121f" d="M80 0h480a80 80 0 0 1 80 80v288a80 80 0 0 1-80 80H300L120 592V448H80a80 80 0 0 1-80-80V80A80 80 0 0 1 80 0z"/></svg>Tradugamer</h1>
+      <nav aria-label="Telas">
+        <button type="button" id="tab-translate" aria-current="true">Tradutor</button>
+        <button type="button" id="tab-scene" aria-current="false">Modo /me</button>
+        <button type="button" id="tab-image" aria-current="false">Print</button>
+        <button type="button" id="tab-history" aria-current="false">Histórico</button>
+        <button type="button" id="tab-glossary" aria-current="false">Glossário</button>
+      </nav>
+      <div class="connection">
+        <span id="status" role="status" data-state="loading"><span id="status-text">Carregando modelo</span></span>
+        <button type="button" id="unload" title="Tira o modelo da memória. A próxima tradução demora mais para começar." hidden>Liberar memória</button>
+        <button type="button" id="retry" hidden>Tentar de novo</button>
+        <button type="button" id="tab-settings" class="gear" aria-current="false" aria-label="Configurações" title="Configurações"></button>
+      </div>
+    </header>
+
+    <p id="help-off" class="banner" hidden>Abra o Ollama neste computador e clique em "Tentar de novo".</p>
+    <p id="help-nomodel" class="banner" hidden>Baixe um modelo no terminal com <code>ollama pull gemma4:e2b</code> e clique em "Tentar de novo".</p>
+    <p id="error" class="banner error" role="alert" hidden></p>
+
+    <main id="view-translate">
+      <div class="toolbar">
+        <fieldset class="segmented mode">
+          <legend class="sr-only">Modo</legend>
+          <label><input type="radio" name="mode" value="send" /><span>Vou mandar</span></label>
+          <label><input type="radio" name="mode" value="received" /><span>Recebi</span></label>
+        </fieldset>
+        <fieldset class="segmented">
+          <legend class="sr-only">Tom</legend>
+          <label><input type="radio" name="tone" value="slang" /><span>Gíria</span></label>
+          <label><input type="radio" name="tone" value="casual" /><span>Casual</span></label>
+          <label><input type="radio" name="tone" value="neutral" /><span>Neutro</span></label>
+          <label><input type="radio" name="tone" value="formal" /><span>Formal</span></label>
+        </fieldset>
+        <label class="field">Meu personagem
+          <select id="gender">
+            <option value="">Não definido</option>
+            <option value="m">Ele</option>
+            <option value="f">Ela</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="columns">
+        <section class="column" aria-label="Origem">
+          <div class="bar"><div class="langs"><div id="source-tabs" role="group" aria-label="Idioma de origem"></div><select id="source" aria-label="Mais idiomas de origem" title="Mais idiomas"></select></div></div>
+          <textarea id="input" aria-label="Texto original" lang="pt-BR" spellcheck="true" autofocus></textarea>
+          <div id="corrected-block" hidden>
+            <p><span class="muted">Entendi assim:</span> <span id="corrected"></span></p>
+            <button type="button" id="use-corrected">Corrigir texto</button>
+          </div>
+          <div class="bar">
+            <button type="button" id="translate" class="primary">Traduzir</button>
+            <span class="muted">Traduz sozinho quando você para de digitar</span>
+          </div>
+        </section>
+
+        <button type="button" id="swap" title="Inverter idiomas e textos" aria-label="Inverter idiomas e textos"></button>
+
+        <section class="column" aria-label="Tradução">
+          <div class="bar">
+            <div class="langs"><div id="target-tabs" role="group" aria-label="Idioma da tradução"></div><select id="target" aria-label="Mais idiomas da tradução" title="Mais idiomas"></select></div>
+          </div>
+          <div id="result" class="result">
+            <div class="message">
+              <div id="output" class="text bubble" aria-live="polite"></div>
+              <button type="button" id="copy" class="icon icon-copy" hidden>Copiar</button>
+            </div>
+            <div id="alternative-block" class="message" hidden>
+              <h2 id="alternative-title">Outra versão</h2>
+              <p id="alternative" class="text bubble"></p>
+              <button type="button" id="copy-alternative" class="icon icon-copy">Copiar</button>
+            </div>
+            <div id="intent-block" hidden>
+              <h2>Intenção</h2>
+              <p id="intent" class="text"></p>
+            </div>
+            <div id="notes-block" hidden>
+              <h2>Gírias</h2>
+              <ul id="notes"></ul>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <main id="view-scene" hidden>
+      <div class="toolbar">
+        <fieldset class="segmented">
+          <legend class="sr-only">Intensidade</legend>
+          <label><input type="radio" name="scene-heat" value="sensual" /><span>Sensual</span></label>
+          <label><input type="radio" name="scene-heat" value="hot" /><span>Quente</span></label>
+          <label><input type="radio" name="scene-heat" value="explicit" /><span>Explícito</span></label>
+        </fieldset>
+        <fieldset class="segmented">
+          <legend class="sr-only">Tamanho</legend>
+          <label><input type="radio" name="scene-size" value="short" /><span>Curto</span></label>
+          <label><input type="radio" name="scene-size" value="medium" /><span>Médio</span></label>
+          <label><input type="radio" name="scene-size" value="long" /><span>Longo</span></label>
+        </fieldset>
+        <label class="field">Meu personagem
+          <select id="scene-gender">
+            <option value="">Não definido</option>
+            <option value="m">Ele</option>
+            <option value="f">Ela</option>
+          </select>
+        </label>
+        <label class="field">Com
+          <select id="scene-partner">
+            <option value="">Não definido</option>
+            <option value="m">Ele</option>
+            <option value="f">Ela</option>
+          </select>
+        </label>
+      </div>
+      <div class="columns">
+        <section class="column" aria-label="Sua ação">
+          <textarea id="scene-input" aria-label="Ação do seu personagem" lang="pt-BR" spellcheck="true" placeholder="/me beija o pescoço dela e puxa ela pra perto"></textarea>
+          <div class="bar">
+            <button type="button" id="scene-run" class="primary">Escrever</button>
+            <span class="muted">ou Ctrl+Enter</span>
+          </div>
+        </section>
+        <section class="column" aria-label="Narração pronta">
+          <div class="bar"><label class="field">Escrever em
+            <select id="scene-target"></select>
+          </label></div>
+          <div id="scene-output" class="result" aria-live="polite"></div>
+        </section>
+      </div>
+    </main>
+
+    <main id="view-glossary" hidden>
+      <form id="glossary-form" class="toolbar">
+        <input id="entry-term" aria-label="Termo" placeholder="Termo" maxlength="80" required />
+        <input id="entry-meaning" aria-label="Significado" placeholder="Significado" maxlength="300" required />
+        <select id="entry-lang" aria-label="Idioma do termo"></select>
+        <button type="submit" id="entry-submit" class="primary">Adicionar</button>
+        <button type="button" id="entry-cancel" hidden>Cancelar</button>
+      </form>
+      <div class="toolbar">
+        <input type="search" id="glossary-search" aria-label="Buscar no glossário" placeholder="Buscar" />
+        <button type="button" id="glossary-import">Importar JSON</button>
+        <button type="button" id="glossary-export">Exportar JSON</button>
+        <input type="file" id="glossary-file" accept=".json,application/json" hidden />
+      </div>
+      <p id="glossary-message" role="status"></p>
+      <p id="glossary-empty" class="muted"></p>
+      <ul id="glossary-list"></ul>
+    </main>
+
+    <main id="view-image" hidden>
+      <div class="columns">
+        <section class="column" aria-label="Print do chat">
+          <div id="image-drop">
+            <img id="image-preview" alt="Print que você abriu" hidden />
+            <p id="image-hint" class="muted">Cole um print do chat com Ctrl+V ou solte a imagem aqui.</p>
+          </div>
+          <div class="bar">
+            <button type="button" id="image-pick" class="primary">Escolher imagem</button>
+            <button type="button" id="image-run" disabled>Ler de novo</button>
+            <input type="file" id="image-file" accept="image/*" hidden />
+          </div>
+        </section>
+        <section class="column" aria-label="Mensagens traduzidas">
+          <div id="image-output" class="result" aria-live="polite"></div>
+          <div class="bar"><button type="button" id="image-copy" class="icon icon-copy" hidden>Copiar tudo</button></div>
+        </section>
+      </div>
+    </main>
+
+    <main id="view-history" hidden>
+      <div class="toolbar">
+        <input type="search" id="history-search" aria-label="Buscar no histórico" placeholder="Buscar" />
+        <button type="button" id="history-favorites" aria-pressed="false">Só favoritos</button>
+        <button type="button" id="history-clear">Limpar histórico</button>
+      </div>
+      <p id="history-empty" class="muted"></p>
+      <ul id="history-list"></ul>
+    </main>
+
+    <main id="view-settings" hidden>
+      <div class="settings">
+        <section>
+          <h2>Inteligência artificial</h2>
+          <div class="setting">
+            <label for="base-url">Endereço do Ollama</label>
+            <div class="setting-control"><input id="base-url" spellcheck="false" /><button type="button" id="test-connection">Testar conexão</button></div>
+            <p id="connection-message" class="muted" role="status"></p>
+          </div>
+          <div class="setting"><label for="model">Modelo para textos</label><select id="model"></select></div>
+          <div class="setting"><label for="vision-model">Modelo para prints</label><select id="vision-model"></select></div>
+        </section>
+        <section>
+          <h2>Atalhos no jogo</h2>
+          <div class="setting">
+            <span>Traduzir o que copiei<small>Copie a mensagem com Ctrl+C e aperte o atalho.</small></span>
+            <button type="button" id="shortcut-received"></button>
+          </div>
+          <div class="setting">
+            <span>Escrever e copiar traduzido<small>Escreva em português, aperte Enter e cole no jogo.</small></span>
+            <button type="button" id="shortcut-send"></button>
+          </div>
+          <div class="setting">
+            <span class="muted">Funciona com o app aberto e o jogo em janela ou em tela cheia sem borda.</span>
+            <button type="button" id="shortcut-reset">Restaurar padrão</button>
+            <p id="shortcut-message" class="muted" role="status"></p>
+          </div>
+        </section>
+        <section>
+          <h2>Aplicativo</h2>
+          <div class="setting">
+            <span id="theme-label">Tema</span>
+            <fieldset class="segmented" aria-labelledby="theme-label">
+              <label><input type="radio" name="theme" value="dark" /><span>Escuro</span></label>
+              <label><input type="radio" name="theme" value="light" /><span>Claro</span></label>
+            </fieldset>
+          </div>
+          <label class="setting"><span>Guardar histórico<small>Fica só neste PC. Desligar não apaga o que já foi guardado.</small></span><input type="checkbox" id="setting-history" class="switch" /></label>
+          <label class="setting"><span>Continuar na bandeja ao fechar<small>O app fica perto do relógio e os atalhos seguem funcionando.</small></span><input type="checkbox" id="setting-tray" class="switch" /></label>
+          <label class="setting"><span>Iniciar com o Windows<small>Desligado, o app só abre quando você clicar nele.</small></span><input type="checkbox" id="setting-autostart" class="switch" /></label>
+          <p id="autostart-message" class="muted" role="status"></p>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Tradugamer</title>
+    <script type="module" src="/src/quick.ts"></script>
+  </head>
+  <body class="quick">
+    <div class="quick-bar" data-tauri-drag-region>
+      <h1 id="quick-title" data-tauri-drag-region>Recebi</h1>
+      <label id="quick-target-field" class="field" hidden>para <select id="quick-target" aria-label="Idioma da tradução"></select></label>
+      <button type="button" id="quick-close" aria-label="Fechar" title="Fechar (Esc)"></button>
+    </div>
+    <p id="quick-error" class="banner error" role="alert" hidden></p>
+    <textarea id="quick-input" rows="2" aria-label="Escreva em português" placeholder="Escreva em português e aperte Enter" lang="pt-BR" spellcheck="true" hidden></textarea>
+    <div class="result" aria-live="polite">
+      <p id="quick-original" class="text muted" hidden></p>
+      <p id="quick-output" class="text bubble" hidden></p>
+      <p id="quick-extra" class="text muted" hidden></p>
+    </div>
+    <div class="quick-bar">
+      <span id="quick-hint" class="muted"></span>
+      <button type="button" id="quick-reply" class="primary" hidden>Responder</button>
+    </div>
+  </body>
+</html>

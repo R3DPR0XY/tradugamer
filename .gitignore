@@ -1,0 +1,8 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Frases de conversas de verdade: ficam só no PC de quem testa.
+scripts/reais.ts
+*.local.*
