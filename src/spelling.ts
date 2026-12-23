@@ -1,5 +1,6 @@
 // Correção de digitação antes de traduzir. O corretor do sistema aponta as palavras
 // suspeitas; o modelo decide, pelo contexto, o que é erro e o que é gíria, nome ou inglês.
+import { bodySpelling } from "./body.ts";
 import { isCommonWord } from "./language.ts";
 import { COMMON, SLANG } from "./slang.ts";
 import type { Lang } from "./translator.ts";
@@ -43,7 +44,7 @@ const WORD = /\p{L}[\p{L}\p{M}'’-]*/gu;
 
 /** Palavras que nunca são erro: dicionário de gírias, termos de jogo e glossário do usuário. */
 export function knownWords(lang: Lang, glossaryTerms: string[]): Set<string> {
-  const terms = [...SLANG[lang], ...COMMON].map((e) => e.term).concat(glossaryTerms);
+  const terms = [...SLANG[lang], ...COMMON].map((e) => e.term).concat(glossaryTerms, bodySpelling(lang));
   return new Set(terms.flatMap((t) => t.toLowerCase().match(WORD) ?? []));
 }
 

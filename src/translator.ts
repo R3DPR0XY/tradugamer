@@ -3,6 +3,8 @@
 
 import { ollamaChat, type EngineOptions } from "./engine.ts";
 import { containsTerm, findCommon, findEmoji, findIdioms, findSlang, readyPhrase, readySend, replaceLeftovers, sendPhrases, suggestSlang } from "./slang.ts";
+import { bodyWords, fixBody, insertBody, readyBody, receivedBody, shortBody } from "./body.ts";
+import { insertExpressions, readyExpression, receivedExpressions } from "./expressions.ts";
 import { readySense, sensesIn, topicOf } from "./talk.ts";
 import { detectLang, guessLang } from "./language.ts";
 import { expand, slangVersion } from "./shorthand.ts";
@@ -218,6 +220,16 @@ export function plainMissing(text: string): string {
 
 /** Expressões que o modelo traduzia ao pé da letra mesmo com a dica; vão já em português simples. */
 const PLAIN: [RegExp, string][] = [
+  // Sem o sujeito, o alemão perdia o "te": "ich will mehr als alles".
+  [/(^|[.!?,]\s*)te (quero|amo|adoro|desejo)(?!\p{L})/giu, "$1eu te $2"],
+  // "Mais do palavras" (faltou o "que") saía como "more words than things". Depois de "é/são" é sempre comparação;
+  // fora daí, só quando o "do" não combina com a palavra ("gosto mais do jogo" está certo).
+  [/(?<!\p{L})((?:é|eh|são|sao|somos|foi|era|eram|seja|significa|vale|valem) (?:muito |mt |bem |até )?(?:mais|menos|maior|menor|melhor|pior)) d[oe] (?!que(?!\p{L})|q(?!\p{L})|(?:mesmo|jeito|tipo|lado|estilo|time|meu|seu|teu|nosso|dele|dela)(?!\p{L}))(?=\p{L})/giu, "$1 do que "],
+  [/(?<!\p{L})(mais|menos|maior|menor|melhor|pior) do (?=(?:uma?|qualquer|tudo|nunca|isso|isto|aquilo|eu|voc[êe]|vc|el[ae]s?|n[óo]s|a gente|antes|dev(?:ia|eria)|pod(?:ia|eria)|imagin\p{L}+|pens(?:ei|ava|a)|esper(?:ava|ei)|palavras?|amig[ao]s|amizade|só|apenas)(?!\p{L}))/giu, "$1 do que "],
+  [/(?<!\p{L})((?:voc[êe]|vc|tu) sabe(?:s)?|sabia|sabe) que (é|eh) (?=(?:muito |mt |tão |mais )?(?:especial|important\p{L}+|lind[oa]|gostos[oa]|incrível|perfeit[oa]|maravilhos[oa]|tudo) (?:pra|para|p) (?:mim|gente))/giu, "$1 que você $2 "],
+  [/(?<!\p{L})(me|se|te) apag(uei|ou|ando|ar|o) (?=(?:a|n?el[ae])(?!\p{L}))/giu, "$1 apeg$2 "],
+  [/(?<!\p{L})pr[oa] que der e vier(?!\p{L})/giu, "com você, aconteça o que acontecer"],
+  [/(?<!\p{L})(?:voc[êe]|vc) n[ãa]o sai da minha (?:cabeça|mente)(?!\p{L})/giu, "não consigo parar de pensar em você"],
   // "Trade" é palavra de jogo e o corretor a respeita, mas "mais trade?" é "mais tarde?".
   [/(?<!\p{L})(mais|\+) trade(?=\s*(?:[?.!,]|$))/giu, "mais tarde"],
   // "Amou e ama" saía "loves and loves".
@@ -253,7 +265,6 @@ const PLAIN_FROM: Partial<Record<Lang, [RegExp, string][]>> = {
     [/(?<![\p{L}.])np(?=,? i(?!\p{L}))/giu, "no problem,"],
     [/(?<!\p{L})(?:i'm |im )?afk (?:for )?(?=\d)/giu, "i'll be away for "],
     [/(?<!\p{L})(?:i'm|im|i am) afk(?!\p{L})/giu, "i'm away from the keyboard"],
-    [/(?<!\p{L})(you|u) turn me on(?!\p{L}| (?:to|by))/giu, "$1 make me horny"],
     [/(?<!\p{L})you lost me(?=\s*(?:[,.!?]|xd|lol|lmao|haha|there|$))/giu, "i didn't understand"],
     [/(?<!\p{L})gib(?!\p{L})/giu, "give me"],
     [/(?<!\p{L})ye(?!\p{L})/giu, "yeah"],
@@ -285,8 +296,12 @@ const prepare = (req: TranslationRequest): string => hideNicks(plainText(req), h
 const plainText = (req: TranslationRequest): string => {
   // Frase curta demais para reconhecer ("you lost me"): sem acento nenhum, tenta como inglês.
   const from = sourceOf(req) || (/^[\x00-\x7f]+$/.test(req.text) && req.target !== "en" ? "en" : "");
-  if (from !== "pt") return (from && PLAIN_FROM[from] || []).reduce((t, [pattern, plain]) => t.replace(pattern, plain), req.text);
-  let text = addSubject(plainMissing(plainIdioms(req.text)));
+  if (from !== "pt") {
+    const text = (from && PLAIN_FROM[from] || []).reduce((t, [pattern, plain]) => t.replace(pattern, plain), req.text);
+    return from && req.target === "pt" ? receivedBody(req.narration ? text : receivedExpressions(text, from), from) : text;
+  }
+  const typed = req.narration ? req.text : insertExpressions(req.text, req.target);
+  let text = insertBody(addSubject(plainMissing(plainIdioms(typed))), req.target);
   // Em alemão "pra caralho" saía como "für den Arsch" (que significa "uma droga").
   if (req.target === "de") text = text.replace(/(?<!\p{L})pra (?:caralho|krl|crl|cacete)(?!\p{L})/giu, "demais");
   return text;
@@ -500,6 +515,20 @@ export function buildHints(req: TranslationRequest): string {
     for (const n of phrases) lines.push(`- ${n.term} = ${n.meaning}`);
   }
 
+  const body = sourceOf(req) === "pt" ? bodyWords(req.text, req.target) : [];
+  if (body.length) {
+    lines.push("", `Sexual words of this text and what natives type in ${target}. Use exactly these, explicit, never a clinical or softer word, never censored:`);
+    for (const n of body) lines.push(`- ${n.term} = ${n.meaning}`);
+  } else if (req.target === "pt" && prepare(req) !== req.text && /(?<!\p{L})(?:buceta|pau|bunda|cu|peitos|clitóris|goza\p{L}*|fode\p{L}*|punheta|boquete)(?!\p{L})/iu.test(prepare(req))) {
+    lines.push("", "The Portuguese sexual words already inside <text> are right: keep them exactly and translate the rest around them, explicit and natural.");
+  }
+
+  if (solved(req)) {
+    lines.push("", req.target === "pt" || COLUMNS.has(req.target)
+      ? `Part of <text> is already in ${target}: that part is right. Keep it, adjusting only the person and tense, and translate the rest around it into one natural message.`
+      : "The original was an idiom and <text> already says what it means. Translate that meaning the way a native would say it.");
+  }
+
   const common = findCommon(req.text, sourceOf(req));
   if (common.length) {
     lines.push("", "Gaming and internet terms in this text, explained in Portuguese. Gamers use them in every language, so keep or adapt them as a native gamer would:");
@@ -532,7 +561,16 @@ const READING: Partial<Record<Lang, string>> = {
 };
 
 /** O dicionário ou a conversa já disseram o sentido de alguma expressão do texto. */
+const COLUMNS = new Set<Lang>(["en", "es"]);
+/** Uma expressão do texto já foi trocada pelo que ela quer dizer. */
+const solved = (req: TranslationRequest): boolean => {
+  if (req.narration) return false;
+  const from = sourceOf(req);
+  if (from === "pt") return insertExpressions(req.text, req.target) !== req.text;
+  return req.target === "pt" && from === "en" && (receivedExpressions(req.text, from) !== req.text.replace(/[’`´]/g, "'") || /você/.test(plainText(req)));
+};
 const guided = (req: TranslationRequest): boolean => {
+  if (solved(req)) return true;
   const lang = sourceOf(req);
   return !!lang && !req.narration && (sensesIn(req.text, lang, topicOf(talkLines(req))).length > 0 || (lang === "pt" ? sendPhrases(req.text, req.target) : lang === "de" || lang === "ru" ? findIdioms(req.text, lang) : []).length > 0);
 };
@@ -798,6 +836,13 @@ async function translateBody(req: TranslationRequest, opts: OllamaOptions): Prom
   const lang = sourceOf(req);
   const relaxed = !req.narration && (req.tone === "slang" || req.tone === "casual");
   const ready = relaxed ? (readySense(req.text, lang, req.target, topicOf(talkLines(req))) ?? (req.target === "pt" ? readyPhrase(req.text, lang) : null)) : null;
+  const known = !relaxed || ready ? "" : readyExpression(req.text, lang, req.target);
+  const direct = !relaxed || ready ? "" : known ? known : lang === "pt" ? readySend(req.text, req.target, req.gender) : req.target === "pt" ? readyBody(req.text, lang) : "";
+  if (direct && (known || lang !== "pt" || bodyWords(req.text, req.target).length || shortBody(req.text, req.target))) {
+    const style = (t: string) => matchStyle(req.text, t, req.target);
+    const short = lang === "pt" && req.tone === "slang" ? slangVersion(style(direct), "", req.target) : "";
+    return fixNotes({ detected: lang, translation: style(direct), alternative: short && matchCase(req.text, short, req.target), intent: "", notes: [] }, { ...req, source: lang || req.source });
+  }
   if (ready) {
     // "solteiro(a)" fala de quem lê, e o app sabe quem é.
     const agree = (t: string) => (req.gender === "m" ? t.replace(/\(a\)/g, "") : req.gender === "f" ? t.replace(/o\(a\)/g, "a") : t);
@@ -840,6 +885,13 @@ async function translateBody(req: TranslationRequest, opts: OllamaOptions): Prom
     alternative: matchStyle(req.text, showNicks(result.alternative, hanNicks(req)), req.target),
   };
   const typed = relaxed && lang === "pt" ? readySend(req.text, req.target, req.gender) : "";
+  // Ponto ou vírgula no fim que a pessoa não pôs.
+  const open = !req.narration && /[\p{L}\p{N}]\s*$/u.test(req.text);
+  const fixed = (t: string) => {
+    const out = fixBody(req.text, plainText(req), t, req.target);
+    return open ? out.replace(/(?<![.\s])[.,。]\s*$/u, "") : out;
+  };
+  result = { ...result, translation: fixed(result.translation), alternative: fixed(result.alternative) };
   if (typed) result = { ...result, translation: matchStyle(req.text, typed, req.target) };
   if (req.target === "pt") result = { ...result, translation: dropBuddy(result.translation, req), alternative: dropBuddy(result.alternative, req) };
   if (splitsSlang(req)) {

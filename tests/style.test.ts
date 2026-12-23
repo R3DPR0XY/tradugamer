@@ -108,3 +108,17 @@ test("namoro em alemão e inglês não vira dados, perdão nem ver", () => {
   assert.ok(findIdioms("are you seeing anyone?", "en").length);
   assert.equal(findIdioms("are you seeing this?", "en").length, 0);
 });
+
+test("completa o que faltou na comparação sem mexer no que está certo", () => {
+  for (const [a, b] of [
+    ["isso são mais do palavras", "isso são mais do que palavras"], ["você é mais do uma amiga pra mim", "você é mais do que uma amiga pra mim"],
+    ["te quero mais do qualquer coisa", "eu te quero mais do que qualquer coisa"], ["isso é mais do sexo", "isso é mais do que sexo"],
+    ["você sabe que é especial pra mim", "você sabe que você é especial pra mim"], ["me apaguei a você rápido", "me apeguei a você rápido"],
+  ]) assert.equal(plainIdioms(a), b);
+  for (const t of ["é mais do que palavras", "gosto mais do jogo antigo", "quero mais do bolo", "é mais do mesmo", "é melhor do jeito que tá", "ela é a melhor do servidor", "é mais do meu estilo", "apaguei a luz", "você sabe que é difícil pra mim"]) assert.equal(plainIdioms(t), t);
+  assert.equal(matchStyle("te quero", "i wanna u", "en"), "i want u");
+  assert.equal(matchStyle("me apaguei a você", "i turned off on you", "en"), "i got attached to you");
+  assert.equal(matchStyle("não é o que você tá pensando", "that's not what you're thinking", "en"), "it's not what you think");
+  assert.equal(matchStyle("para de se fazer de difícil", "stop acting difficult", "en"), "stop playing hard to get");
+  assert.equal(matchStyle("quero ir", "i wanna go", "en"), "i wanna go");
+});

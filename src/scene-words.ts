@@ -25,8 +25,10 @@ const PLAIN = word(
 
 /** No automático, quem decide o clima é a ação escrita, e não o modelo. */
 export function kindOf(text: string, heat: Heat): Kind {
-  if (heat !== "auto") return heat;
+  if (heat !== "auto" && heat !== "hot") return heat;
+  // "Quente" com as palavras já ditas é explícito: sem isto, a narração fugia delas.
   if (EXPLICIT.test(text) || /肉棒|小穴|操[你她他]|呻吟|裸/u.test(text)) return "explicit";
+  if (heat === "hot") return heat;
   if ((TENDER.test(text) || /[吻亲]/u.test(text)) && !PLAIN.test(text)) return "hot";
   return "normal";
 }

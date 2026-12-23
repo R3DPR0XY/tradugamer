@@ -1,5 +1,6 @@
 // Aba "/me": pega uma ação curta de roleplay, de qualquer tipo, e devolve uma narração mais rica.
 // Separado do tradutor, que continua fiel ao que foi escrito.
+import { bodyNeeds, explainAss, fixBody, fixHair, inAss, insertBody, insertLetGo, insertVerb, missingBody, sayBody, toAss } from "./body.ts";
 import { cleanSpanish, chat, fixTypos, plainIdioms, relevantGlossary, splitCommand, stripThink, EN_NAMES, type Gender, type GlossaryEntry, type Lang, type OllamaOptions, type TranslationRequest } from "./translator.ts";
 import { detectLang } from "./language.ts";
 import { editDistance } from "./spelling.ts";
@@ -228,7 +229,7 @@ export const addsRough = (original: string, output: string): boolean => ROUGH.te
 export function cleanScene(original: string, output: string, target: Lang, complete = true): string {
   const line = splitCommand(output.replace(/\s*\n\s*/g, " ")).body.trim().replace(/^["“]|["”]$/g, "").replace(SUBJECT[target], "");
   if (!line) return "";
-  return `/me ${finish(original, localBody(cleanSpanish(line, target), target), target, complete)}`;
+  return `/me ${fixBody(original, original, finish(original, localBody(cleanSpanish(line, target), target), target, complete), target)}`;
 }
 
 /** O modelo inventa palavra ou mistura idioma ("sirve"). Troca só quando o corretor do Windows tem uma quase igual. */
@@ -243,6 +244,14 @@ export async function fixOutput(output: string, lang: Lang, typed: string, { spe
   return output;
 }
 
+/** No /me "soltaria" e "bateria" são o que ele faz agora; no condicional, o modelo inventava outro gesto. */
+export const presentTense = (text: string): string =>
+  text
+    .replace(/(?<!\p{L})(solt|pux|agarr|apert|segur|beij|pass|tir|coloc|peg|lev|empurr|vir|deit|sent|abraç|olh|cheg|volt|começ|enfi|jog|encost|arranh|acarici|toc|chup)aria(?!\p{L})/giu, "$1a")
+    .replace(/(?<!\p{L})(met|lamb|mord|desc|gem|sub|abr)[ei]ria(?!\p{L})/giu, "$1e")
+    .replace(/(?<=(?:^|,|(?<!\p{L})(?:e|ele|ela|depois)) ?)bateria(?= (?:n|em|com))/giu, "bate")
+    .replace(/(?<!\p{L})solta(ndo|r)? (?:a|as|sua) m[ãa]os? do cabelo/giu, (_, end = "") => `${end === "ndo" ? "largando" : `larga${end}`} o cabelo`);
+
 const bare = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 export async function writeScene(req: SceneRequest, opts: Omit<OllamaOptions, "onPartial"> & { onPartial?: (text: string) => void }): Promise<SceneVersion[]> {
@@ -256,6 +265,7 @@ export async function writeScene(req: SceneRequest, opts: Omit<OllamaOptions, "o
   const text = await fixTypos(base, rest);
   const kind = kindOf(text, req.heat);
   const normal = kind === "normal";
+  const needs = normal ? [] : bodyNeeds(text, req.target);
   const medium = normal ? ACTION[req.target] : EXAMPLES[req.target];
   const extra = (normal ? ACTION_MORE : LONGER)[req.target];
   const resize = (key: "translation" | "meaning" | "alternative" | "alternative_meaning") =>
@@ -272,8 +282,12 @@ export async function writeScene(req: SceneRequest, opts: Omit<OllamaOptions, "o
   const hints = `\n\nWhere it fits, give detail to: ${pickFocus(kind)}.${avoid.length ? `\nOverused, find other words: ${avoid.join(", ")}.` : ""}${rich ? `\nRich words to draw from; use four or five that fit, correctly inflected, and ignore the rest: ${rich}.` : ""}`;
   const context = contextOf(text);
   const keep = context.length ? `\nBoth versions must say this in some way: ${context.join("; ")}.` : "";
-  const plain = plainIdioms(text);
-  const ask = { role: "user", content: wrap(normal ? plain : localBody(plainScene(plain), req.target)) + keep + hints };
+  const must = needs.length ? `\nBoth versions must use these words, correctly inflected, never a softer synonym: ${needs.map((n) => n.say).join(", ")}.` : "";
+  const anal = !normal && inAss(text);
+  const place = anal ? "\nWhat goes in goes into the ASS, exactly as written. Never mention the pussy." : "";
+  // "Ouvindo gemidos" virava "his mouth catches on moans".
+  const plain = presentTense(plainIdioms(text)).replace(/(?<!\p{L})(ouvindo|escutando) (?:os )?gemidos(?! d[aeo]l)/giu, `$1 os gemidos ${other === "m" ? "dele" : "dela"}`);
+  const ask = { role: "user", content: wrap(normal ? plain : localBody(insertBody(insertVerb(insertLetGo(plainScene(plain), req.target), req.target), req.target), req.target)) + hints + keep + must + place };
   const system = { role: "system", content: buildScenePrompt({ ...req, text }) };
   const short = normal ? ACTION_SHORT : "beija o pescoço dela";
   const shots = example ? [{ role: "user", content: wrap(req.size === "short" ? short : normal ? ACTION_TEXT : EXAMPLE_TEXT).replace(roles, normal ? "" : ' The one acting is a man ("ele"). The other person is a woman ("ela").') }, { role: "assistant", content: JSON.stringify(example) }] : [];
@@ -291,9 +305,13 @@ export async function writeScene(req: SceneRequest, opts: Omit<OllamaOptions, "o
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   let data = await run([system, ...shots, ask]);
   if (example && [data.translation, data.alternative].some((t) => bare(str(t)) === bare(example.translation) || bare(str(t)) === bare(example.alternative))) data = await run([system, ask]);
-  const version = (t: unknown, m: unknown): SceneVersion => ({ text: cleanScene(text, str(t), req.target), meaning: req.target === "pt" ? "" : cleanMeaning(text, str(m)) });
+  const version = (t: unknown, m: unknown): SceneVersion => {
+    const out = fixHair(sayBody(cleanScene(text, str(t), req.target), needs), req.target);
+    const meaning = req.target === "pt" ? "" : explainAss(text, cleanMeaning(text, str(m)));
+    return anal ? { text: toAss(out, req.target), meaning: toAss(meaning, "pt") } : { text: out, meaning };
+  };
   const versions = (d: Record<string, unknown>) => [version(d.translation, d.em_portugues), version(d.alternative, d.alternativa_em_portugues)];
-  const lost = (v: SceneVersion) => lostContext(text, req.target === "pt" ? v.text : v.meaning);
+  const lost = (v: SceneVersion) => [...lostContext(text, req.target === "pt" ? v.text : v.meaning), ...missingBody(v.text, needs).map((n) => `the word "${n.say}"`)];
   let both = versions(data);
   const missing = [...new Set(both.flatMap(lost))];
   if (missing.length) {

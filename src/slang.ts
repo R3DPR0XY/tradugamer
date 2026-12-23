@@ -3,6 +3,7 @@
 import * as idioms from "./idioms-data.ts";
 import { READY_DE, READY_RU, SEND_DE, SEND_RU } from "./phrases-data.ts";
 import * as data from "./slang-data.ts";
+import { bodyPhrase } from "./body.ts";
 import type { Gender, Lang, Note } from "./translator.ts";
 
 const parse = (raw: string): Note[] =>
@@ -82,10 +83,10 @@ export function readySend(text: string, target: Lang, gender: Gender = ""): stri
   let found = false;
   const out = text.split(SEPARATOR).map((part) => {
     if (!/[\p{L}\p{N}]/u.test(part)) return part;
-    const hit = sendPhrases(part, target, gender).find((n) => n.term.toLowerCase() === part.trim().toLowerCase());
+    const hit = bodyPhrase(part, target) || sendPhrases(part, target, gender).find((n) => n.term.toLowerCase() === part.trim().toLowerCase())?.meaning;
     if (!hit) return null;
     found = true;
-    return part.replace(part.trim(), () => hit.meaning.replace(/\?$/, ""));
+    return part.replace(part.trim(), () => hit.replace(/\?$/, ""));
   });
   return found && !out.includes(null) ? out.join("") : "";
 }

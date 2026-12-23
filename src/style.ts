@@ -29,6 +29,9 @@ function properNames(original: string): string[] {
 // Português ao pé da letra que ninguém fala em inglês: "com mais força" é "harder", não "with more force".
 const PAIRED = /^ and (?:more )?(?:desire|passion|affection|care|tenderness|intensity|calm|lust|love|force|strength|gentleness|hunger|want)\b/i;
 const LITERAL_EN: [source: RegExp, literal: RegExp, natural: string][] = [
+  [/faz\p{L}* de dif[íi]cil/iu, /\b(?:acting|being|playing|act|be|play) (?:so |all )?(?:difficult|hard|such a pain)\b(?! to get)/gi, "playing hard to get"],
+  [/n[ãa]o [ée] (?:o|nada d?o) que (?:voc[êe]|vc) (?:t[áa]|est[áa]) pensando/iu, /\b(?:that|it)(?:'s| is| ain't)(?: not)? what (you|u)(?:'re|r| are|'r)? thinking\b/gi, "it's not what $1 think"],
+  [/me apeg(?:uei|ando|o)|me apag(?:uei|ando|o) (?:a|n)/iu, /\b(?:turned off|shut down|shut off|clung|stuck|got stuck|got hooked|got too into|got into|fell)(?: (?:on|for|onto|to))? (you|u|her|him)\b/gi, "got attached to $1"],
   [/f[oô]lego|sem ar(?!\p{L})/iu, /\blosing (?:(?:his|her|my) )?breath\b/gi, "breathless"],
   [/sem pressa/iu, /\bwithout any (?:rush|hurry)(?: at all)?\b/gi, "slowly"],
   [/mais (força|forca|forte)/iu, /\b(?:with (?:even )?(?:more|greater) (?:force|strength|power)|more (?:forcefully|strongly)|stronger)\b/gi, "harder"],
@@ -132,10 +135,12 @@ export function matchStyle(original: string, output: string, target: Lang, compl
   // "Pau" é sempre "cock".
   if (target === "en" && /(?<!\p{L})paus?(?!\p{L})/iu.test(original)) text = text.replace(/\bdick(s?)\b/gi, "cock$1");
   if (target === "en") {
+    // "Wanna" já é "want to": "i wanna u" não existe.
+    text = text.replace(/\bwanna (?=(?:u|you|him|her|it|this|that|these|those|my|your|ur|a|an|the|more|some)\b)/gi, (m) => (m[0] === "W" ? "Want " : "want "));
     for (const [source, literal, natural] of LITERAL_EN) {
       if (!source.test(original)) continue;
       // "with more calm and affection": trocar só a primeira metade quebraria a frase.
-      text = text.replace(literal, (m, ...rest) => (PAIRED.test(String(rest.at(-1)).slice(Number(rest.at(-2)) + m.length)) ? m : natural));
+      text = text.replace(literal, (m, ...rest) => (PAIRED.test(String(rest.at(-1)).slice(Number(rest.at(-2)) + m.length)) ? m : natural.replace("$1", () => String(rest[0]))));
     }
   }
   // "seu lixo!" é xingamento, não posse: "you trash", e não "your trash".
