@@ -1,6 +1,7 @@
 // Print de chat: o modelo de visão transcreve as mensagens e cada uma é traduzida para português.
 // Sem DOM, para poder ser testado direto no Node.
 
+import { ollamaChat, type EngineOptions } from "./engine.ts";
 import { detectLang } from "./language.ts";
 import { stripThink, translate, type GlossaryEntry, type Gender, type OllamaOptions, type Tone } from "./translator.ts";
 
@@ -28,46 +29,13 @@ const SCHEMA = {
   required: ["lines"],
 };
 
-export async function readChat(base64: string, opts: { baseUrl: string; model: string; signal?: AbortSignal }): Promise<ChatLine[]> {
-  const body: Record<string, unknown> = {
-    model: opts.model,
-    stream: false,
+export async function readChat(base64: string, opts: EngineOptions): Promise<ChatLine[]> {
+  const { raw } = await ollamaChat(opts, {
     format: SCHEMA,
-    think: false,
-    keep_alive: "30m",
-    // O mesmo num_ctx da tradução: mudar o valor faz o Ollama recarregar o modelo.
-    options: { temperature: 0, num_ctx: 4096, num_predict: 2048 },
+    options: { temperature: 0 },
     messages: [{ role: "user", content: PROMPT, images: [base64] }],
-  };
-  const send = async () => {
-    try {
-      return await fetch(`${opts.baseUrl.replace(/\/+$/, "")}/api/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: opts.signal,
-      });
-    } catch (e) {
-      if ((e as Error).name === "AbortError") throw e;
-      throw new Error("Não consegui falar com o Ollama. Confira se ele está aberto.");
-    }
-  };
-
-  let res = await send();
-  if (!res.ok) {
-    let message = await res.text();
-    if (/think/i.test(message)) {
-      delete body.think;
-      res = await send();
-      if (!res.ok) message = await res.text();
-    }
-    if (!res.ok) {
-      if (res.status === 404) throw new Error(`O modelo "${opts.model}" não está baixado. Rode: ollama pull ${opts.model}`);
-      throw new Error(`O Ollama devolveu um erro: ${message}`);
-    }
-  }
-  const data: { message?: { content?: string } } = await res.json();
-  const lines = parseLines(data.message?.content ?? "");
+  });
+  const lines = parseLines(raw);
   if (!lines.length) throw new Error("Não achei texto nesse print.");
   return lines;
 }

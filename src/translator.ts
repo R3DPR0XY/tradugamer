@@ -1,6 +1,7 @@
 // Núcleo do tradutor: prompt, chamada ao Ollama e leitura do JSON em streaming.
 // Sem dependência de DOM ou Tauri, para poder ser testado direto no Node.
 
+import { ollamaChat, type EngineOptions } from "./engine.ts";
 import { containsTerm, findCommon, findEmoji, findSlang, replaceLeftovers, suggestSlang } from "./slang.ts";
 import { detectLang, guessLang } from "./language.ts";
 import { expand, slangVersion } from "./shorthand.ts";
@@ -63,11 +64,8 @@ export interface TranslationResult {
 export const splitsSlang = (req: Pick<TranslationRequest, "mode" | "tone" | "target" | "narration">): boolean =>
   req.mode === "send" && !req.narration && req.target !== "pt" && (req.tone === "slang" || req.tone === "casual");
 
-export interface OllamaOptions {
+export interface OllamaOptions extends EngineOptions {
   spell?: SpellChecker;
-  baseUrl: string;
-  model: string;
-  signal?: AbortSignal;
   onPartial?: (partial: Partial<TranslationResult>) => void;
 }
 
@@ -584,75 +582,19 @@ interface Message {
 }
 
 export async function chat(messages: Message[], req: TranslationRequest, opts: OllamaOptions, format: object = RESPONSE_SCHEMA, temperature = 0.4): Promise<string> {
-  const body: Record<string, unknown> = {
-    model: opts.model,
-    stream: true,
-    format,
-    think: false,
-    keep_alive: "30m",
-    options: { temperature, num_ctx: 4096 },
-    messages,
-  };
-  const send = async () => {
-    try {
-      return await fetch(`${opts.baseUrl.replace(/\/+$/, "")}/api/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: opts.signal,
-      });
-    } catch (e) {
-      if ((e as Error).name === "AbortError") throw e;
-      throw new Error("Não consegui falar com o Ollama. Confira se ele está aberto.");
-    }
-  };
-
-  let res = await send();
-  if (!res.ok) {
-    let message = await res.text();
-    if (/think/i.test(message)) {
-      // Modelos sem modo de raciocínio podem recusar o parâmetro.
-      delete body.think;
-      res = await send();
-      if (!res.ok) message = await res.text();
-    }
-    if (!res.ok) {
-      if (res.status === 404) throw new Error(`O modelo "${opts.model}" não está baixado. Rode: ollama pull ${opts.model}`);
-      throw new Error(`O Ollama devolveu um erro: ${message}`);
-    }
-  }
-
-  const reader = res.body!.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let raw = "";
-  const consume = (line: string) => {
-    if (!line.trim()) return;
-    const chunk = JSON.parse(line);
-    if (chunk.error) throw new Error(`O Ollama devolveu um erro: ${chunk.error}`);
-    raw += chunk.message?.content ?? "";
-    // Resposta curta demais não mede nada.
-    if (chunk.done && chunk.eval_count >= 15 && chunk.eval_duration) hurry = nextHurry(hurry, chunk.eval_count / (chunk.eval_duration / 1e9));
-  };
-  for (;;) {
-    const { done, value } = await reader.read();
-    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop()!;
-    lines.forEach(consume);
-    if (done) break;
-    if (opts.onPartial) {
-      const json = stripThink(raw);
-      const clean = (k: string) => {
-        const v = readPartialString(json, k);
-        if (v === undefined) return undefined;
-        const text = matchStyle(req.text, showNicks(cleanSpanish(v, req.target), hanNicks(req)), req.target, false);
-        return k === "translation" && splitsSlang(req) ? matchCase(req.text, expand(text, req.target, req.text), req.target) : text;
-      };
-      opts.onPartial({ translation: clean("translation"), alternative: clean("alternative") });
-    }
-  }
-  consume(buffer);
+  const { onPartial } = opts;
+  const { raw, end } = await ollamaChat(opts, { format, options: { temperature }, messages }, onPartial && ((text) => {
+    const json = stripThink(text);
+    const clean = (k: string) => {
+      const v = readPartialString(json, k);
+      if (v === undefined) return undefined;
+      const text = matchStyle(req.text, showNicks(cleanSpanish(v, req.target), hanNicks(req)), req.target, false);
+      return k === "translation" && splitsSlang(req) ? matchCase(req.text, expand(text, req.target, req.text), req.target) : text;
+    };
+    onPartial({ translation: clean("translation"), alternative: clean("alternative") });
+  }));
+  // Resposta curta demais não mede nada.
+  if (end.eval_count && end.eval_count >= 15 && end.eval_duration) hurry = nextHurry(hurry, end.eval_count / (end.eval_duration / 1e9));
   return raw;
 }
 
@@ -724,19 +666,10 @@ export function splitLong(text: string, max = CHUNK): string[] {
 
 /** Deixa as instruções já lidas pelo Ollama, para a primeira tradução não pagar por isso. */
 export async function warmUp(req: TranslationRequest, opts: OllamaOptions): Promise<void> {
-  await fetch(`${opts.baseUrl.replace(/\/+$/, "")}/api/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: opts.model,
-      stream: false,
-      think: false,
-      keep_alive: "30m",
-      options: { num_ctx: 4096, num_predict: 1 },
-      messages: [{ role: "system", content: buildSystemPrompt(req, !hurry) }, ...buildExample(req, !hurry), { role: "user", content: wrapText("oi", req.target) }],
-    }),
-    signal: opts.signal,
-  }).then((res) => res.text());
+  await ollamaChat(opts, {
+    options: { num_predict: 1 },
+    messages: [{ role: "system", content: buildSystemPrompt(req, !hurry) }, ...buildExample(req, !hurry), { role: "user", content: wrapText("oi", req.target) }],
+  });
 }
 
 /** Traduz textos de qualquer tamanho: os longos vão em blocos, que cabem na memória do modelo. */
