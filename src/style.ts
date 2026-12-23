@@ -148,7 +148,7 @@ export function matchStyle(original: string, output: string, target: Lang, compl
   text = matchNight(original, text, target);
   // O ")" solto dos russos é um sorriso; em português ninguém entenderia.
   if (target === "pt" && !/[(:;=]/.test(original)) {
-    text = text.replace(/\s*(\)+)(?=\s|$)/g, " :$1");
+    text = text.replace(/(?<!\([^()]*)\s*(\)+)(?=\s|$)/g, " :$1");
     if (complete && /\)\s*$/.test(original) && !/\)\s*$/.test(text)) text = text.replace(/\.?\s*$/, " :)");
   }
   text = matchCase(original, text, target);

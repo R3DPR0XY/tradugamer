@@ -100,3 +100,11 @@ test("vírgula do cumprimento volta", () => {
   assert.equal(matchStyle("Oi, Ana! Tudo bem?", "Hey Ana! How are you?", "en"), "Hey, Ana! How are you?");
   assert.equal(matchStyle("Oi Ana!", "Hey Ana!", "en"), "Hey Ana!");
 });
+
+test("namoro em alemão e inglês não vira dados, perdão nem ver", () => {
+  for (const t of ["willst du mich denn daten?", "würdest du mich daten", "wir daten seit einem monat", "ich date gerade jemanden", "bist du vergeben oder single?", "bist du schon vergeben", "bist du in mich verknallt?", "er hat mich geghostet"])
+    assert.ok(findIdioms(t, "de").length, t);
+  for (const t of ["ich hab meine daten verloren", "schick mir deine daten", "die daten sind weg", "hast du mir vergeben?", "willst du mit mir gehen oder fahren?", "gib mir mal die daten"]) assert.equal(findIdioms(t, "de").length, 0, t);
+  assert.ok(findIdioms("are you seeing anyone?", "en").length);
+  assert.equal(findIdioms("are you seeing this?", "en").length, 0);
+});

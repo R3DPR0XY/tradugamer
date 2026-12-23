@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avoidWords, contextOf, kindOf, lostContext, pickFocus, rememberWords } from "../src/scene-words.ts";
+import { avoidWords, contextOf, kindOf, lostContext, pickFocus, rememberWords, richWords } from "../src/scene-words.ts";
 import { addsRough, buildScenePrompt, cleanMeaning, cleanScene, fixOutput, localBody, mentionsMinor, plainScene } from "../src/scene.ts";
 
 test("a narração sai com um /me só, sem sujeito e numa linha", () => {
@@ -22,6 +22,7 @@ test("ele/ela depois do verbo é quem recebe a ação", () => {
   assert.equal(plainScene("deita ele no sofá"), "coloca ele deitado no sofá");
   assert.equal(plainScene("come ela com força"), "mete nela com força");
   assert.equal(plainScene("deita na cama"), "deita na cama");
+  assert.equal(plainScene("deita do lado dela"), "se deita do lado dela");
 });
 test("explicação sem português fica de fora; palavra solta é trocada", () => {
   assert.equal(cleanMeaning("x", "desliza la mano sobre su muslo y susurra palabras dulces en su oído"), "");
@@ -47,14 +48,14 @@ test("português quebrado é arrumado", () => {
   assert.equal(cleanScene("x", "assenta-se perto de ela, a pele macia da dela, aproximando-se", "pt"), "/me se assenta perto dela, a pele macia dela, se aproximando");
 });
 test("o automático segue a ação escrita", () => {
-  for (const t of ["saca a espada", "soca ele e segura pelo pescoço", "tropeça e cai de cara", "beija a testa da filha", "goza com a cara dele", "mete o pé na porta", "come um pão"]) assert.equal(kindOf(t, "auto"), "normal", t);
-  for (const t of ["beija ela devagar", "morde o labio olhando pra ela", "kisses her neck"]) assert.equal(kindOf(t, "auto"), "sensual", t);
+  for (const t of ["saca a espada", "soca ele e segura pelo pescoço", "tropeça e cai de cara", "beija a testa da filha", "goza com a cara dele", "mete o pé na porta", "come um pão", "deita no sofá e liga a tv", "olha pra ela e acena", "sobe em cima do telhado", "corta o braço dele com a espada"]) assert.equal(kindOf(t, "auto"), "normal", t);
+  for (const t of ["beija ela devagar", "morde o labio olhando pra ela", "kisses her neck", "por cima dela segura os braços dela e olha nos olhos dela", "deita do lado dela e faz carinho nas costas", "empurra ele na cama e sobe em cima dele", "puxa ela pela cintura", "aperta o corpo dela"]) assert.equal(kindOf(t, "auto"), "hot", t);
   for (const t of ["mete nela com força", "chupa ela", "fucks her"]) assert.equal(kindOf(t, "auto"), "explicit", t);
   assert.equal(kindOf("saca a espada", "hot"), "hot");
 });
 test("ação comum não ganha instrução sexual", () => {
   const p = buildScenePrompt({ text: "saca a espada", target: "en", heat: "auto", size: "medium", gender: "m", partner: "", glossary: [] });
-  assert.doesNotMatch(p, /erotic|fuck|desire/);
+  assert.doesNotMatch(p, /erotic|fuck/);
   assert.match(p, /Nothing sexual/);
 });
 test("palavras das últimas cenas são evitadas, menos as que a pessoa escreveu", () => {
@@ -71,8 +72,18 @@ test("posição e lugar que sumiram são percebidos", () => {
   assert.deepEqual(lostContext(typed, "beija o pescoço dela com vontade"), ["por cima dela", "na cama"]);
   assert.deepEqual(lostContext(typed, "Com o corpo sobre o dela, afunda ela no colchão da cama"), []);
   assert.deepEqual(contextOf("corre rápido"), []);
+  assert.deepEqual(lostContext("segura os braços dela", "os braços dele envolvem a cintura dela"), ["braços dela"]);
+  assert.deepEqual(lostContext("segura os braços dela", "agarra os braços dela com firmeza"), []);
+  assert.deepEqual(lostContext("faz carinho no cabelo dela", "enrosca os dedos nos fios dela"), []);
 });
 test("palavra inventada na narração é trocada, vocabulário e nomes não", async () => {
   const spell = async () => [{ word: "sirve", suggestions: ["serve"] }, { word: "MoonRabit", suggestions: ["Moonrabbit"] }, { word: "xpto", suggestions: ["teto"] }];
   assert.equal(await fixOutput("/me sirve café pra MoonRabit xpto", "pt", "serve", { spell }), "/me serve café pra MoonRabit xpto");
+});
+test("o vocabulário rico muda a cada cena", () => {
+  let n = 0;
+  const words = richWords("hot", "pt", () => (n = (n + 0.37) % 1)).split(", ");
+  assert.equal(new Set(words).size, 14);
+  assert.notEqual(words.join(), richWords("hot", "pt", () => 0).split(", ").join());
+  assert.equal(richWords("hot", "zh"), "");
 });

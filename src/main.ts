@@ -1,13 +1,13 @@
 import "@fontsource-variable/onest/wght.css";
 import "./styles.css";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { $, el, fillLanguages } from "./dom.ts";
 import { hasEntry } from "./glossary.ts";
 import { initGlossaryView } from "./glossary-view.ts";
 import { detectLang } from "./language.ts";
 import { initHistoryView } from "./history-view.ts";
-import type { HistoryEntry } from "./history.ts";
+import { addEntry, recentTalk, type HistoryEntry } from "./history.ts";
 import { initImageView } from "./image-view.ts";
 import { installOllamaFetch, listModels, pickModel, pickVision, preloadModel, systemSpell, unloadModel, type Model } from "./ollama.ts";
 import { initSceneView } from "./scene-view.ts";
@@ -321,7 +321,7 @@ async function run() {
     showWaiting();
     lastRequest = requestKey();
     const result = await translate(
-      { text, source, target, mode, tone: data.tone, glossary: data.glossary, gender: data.gender },
+      { text, source, target, mode, tone: data.tone, glossary: data.glossary, gender: data.gender, talk: recentTalk(talk, text, mode === "send" ? target : source === "auto" ? detectLang(text) : source) },
       {
         baseUrl: data.baseUrl,
         model,
@@ -589,7 +589,10 @@ const imageView = initImageView({ data, showError, ensureVision, onReady, copy, 
 const settingsView = initSettingsView({ data, persist, reconnect: () => void connect() });
 const historyView = await initHistoryView({ showError, copy, reuse });
 
+/** Conversa de agora, para o tradutor entender o contexto. Fica só na memória, mesmo com o histórico desligado. */
+let talk: HistoryEntry[] = [];
 function remember(entry: Omit<HistoryEntry, "id" | "favorite">) {
+  talk = addEntry(talk, entry).slice(0, 20);
   if (data.keepHistory) historyView.add(entry);
 }
 
@@ -630,6 +633,7 @@ for (const view of VIEWS) $(`tab-${view}`).onclick = () => show(view);
 if (isTauri()) {
   // A janelinha dos atalhos não grava nada: manda para cá.
   void listen<Omit<HistoryEntry, "id" | "favorite">>("history-add", (event) => remember(event.payload));
+  void listen<{ text: string; other: Lang | "" }>("talk-ask", ({ payload }) => void emitTo("quick", "talk", recentTalk(talk, payload.text, payload.other)));
   void listen<Lang>("quick-target", (event) => {
     data.send.target = event.payload;
     if (data.send.source === event.payload) data.send.source = "pt";

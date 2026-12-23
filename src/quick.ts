@@ -5,8 +5,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { $, fillLanguages } from "./dom.ts";
 import { installOllamaFetch, listModels, pickModel, systemSpell } from "./ollama.ts";
+import { detectLang } from "./language.ts";
 import { loadData, type Data } from "./store.ts";
-import { LANGUAGES, splitsSlang, translate, type Lang, type Mode, type TranslationResult } from "./translator.ts";
+import { LANGUAGES, splitsSlang, translate, type Lang, type Mode, type TalkLine, type TranslationResult } from "./translator.ts";
 
 installOllamaFetch();
 const input = $<HTMLTextAreaElement>("quick-input");
@@ -44,6 +45,15 @@ function reset(next: Mode) {
   $("quick-hint").textContent = mode === "send" ? "Enter traduz e copia. Shift+Enter copia com gírias." : "Esc fecha";
 }
 
+let gotTalk: (talk: TalkLine[]) => void = () => {};
+/** A conversa fica na janela principal. Se ela não responder logo, traduz sem contexto. */
+const askTalk = (text: string, other: Lang | "") =>
+  new Promise<TalkLine[]>((resolve) => {
+    gotTalk = resolve;
+    setTimeout(() => resolve([]), 300);
+    emitTo("main", "talk-ask", { text, other }).catch(() => resolve([]));
+  });
+
 async function run(text: string): Promise<TranslationResult | null> {
   running?.abort();
   const controller = new AbortController();
@@ -65,7 +75,9 @@ async function run(text: string): Promise<TranslationResult | null> {
       tone: data.tone,
       gender: data.gender,
       glossary: data.glossary,
+      talk: await askTalk(text, mode === "send" ? (target.value as Lang) : detectLang(text)),
     };
+    if (stale()) return null;
     const done = await translate(request, {
       baseUrl: data.baseUrl,
       model,
@@ -182,5 +194,6 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+await listen<TalkLine[]>("talk", (event) => gotTalk(event.payload));
 await listen<Mode>("quick-open", (event) => void open(event.payload));
 await open(((await invoke<string>("quick_mode")) || "received") as Mode);

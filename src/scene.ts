@@ -3,7 +3,7 @@
 import { cleanSpanish, chat, fixTypos, plainIdioms, relevantGlossary, splitCommand, stripThink, EN_NAMES, type Gender, type GlossaryEntry, type Lang, type OllamaOptions, type TranslationRequest } from "./translator.ts";
 import { detectLang } from "./language.ts";
 import { editDistance } from "./spelling.ts";
-import { ACTION, ACTION_SHORT, ACTION_TEXT, avoidWords, contextOf, kindOf, lostContext, pickFocus, rememberWords, type Heat, type Kind } from "./scene-words.ts";
+import { ACTION, ACTION_MORE, ACTION_SHORT, ACTION_TEXT, avoidWords, contextOf, kindOf, lostContext, pickFocus, rememberWords, richWords, type Heat, type Kind } from "./scene-words.ts";
 import { matchStyle } from "./style.ts";
 
 export type { Heat };
@@ -27,7 +27,7 @@ export interface SceneVersion {
 }
 
 const HEAT: Record<Kind, string> = {
-  normal: "Take the mood from the original (fight, tension, comedy, sadness, fear, daily life, affection) and stay in it. Nothing sexual, seductive or romantic unless the original has it.",
+  normal: "Take the mood from the original (fight, tension, comedy, sadness, fear, daily life, affection) and stay in it. Nothing sexual, seductive or romantic unless the original has it; if it is an intimate moment between two characters, let the desire and closeness show.",
   sensual: "SENSUAL: tension, closeness, breath, warmth, slow touch. Suggestive wording; no crude words unless the original uses them.",
   hot: "HOT: openly erotic and hungry, direct about bodies and desire, without being crude in every line.",
   explicit: "EXPLICIT: name body parts and acts plainly with the words adults really use in erotic roleplay. Never clinical terms, never censored, never coy euphemisms.",
@@ -135,7 +135,7 @@ export function buildScenePrompt(req: SceneRequest): string {
       ? "- Enrich HOW it happens with one or two concrete details per sentence: the move itself, an object, a sound, the place, the face. Do not pile up adjectives, invent clothes or objects, or fill space with abstract sentences (\"a silent invitation\", \"the air is thick\")."
       : "- Enrich HOW it happens with one or two concrete details per sentence: grip, pressure, a sound, a look, fabric, the character's own desire. Do not pile up adjectives, invent clothes or objects, or fill space with abstract sentences (\"a silent invitation\", \"the air is thick\").",
     normal
-      ? "- Never decide what other people feel, say or do in response, nor whether a blow lands or hurts, beyond what the original states. That is their turn to write."
+      ? "- Never decide what other people feel, say or do in response, nor whether a blow or shot hits, beyond what the original states: stop at the attack itself. That is their turn to write."
       : "- Never decide what the other person feels, says or does in response, beyond what the original states. That is their turn to write.",
     normal
       ? "- Never add injuries, blood or deaths that are not in the original."
@@ -143,7 +143,7 @@ export function buildScenePrompt(req: SceneRequest): string {
     "- Third person, simple present. The game shows the character's name before the text, so START WITH THE VERB of the acting character (\"slides a hand\"), never with \"a hand\", \"his palm\", a name or a pronoun.",
     `- The acting character is ${who(req.gender)}. The other person is ${who(req.partner)}. Portuguese "seu/sua" about the acting character's own body is that character's own.`,
     "- Correct spelling and grammar. Each sentence starts with a capital letter and says something new; never use the same noun, adjective or verb twice, except the body parts and objects of the original.",
-    "- Strong, specific verbs and varied wording. Direct objects over abstractions: no \"seeking a deeper connection\", \"claims her\", \"steals the breath\", \"sends shivers\", no purple prose, no clinical terms. It must read as if a native player had typed it.",
+    "- RICH VOCABULARY: write like a good novelist, with vivid, precise verbs, sensory adjectives and unexpected but natural word choices. Never settle for the plain word (\"puts\", \"holds\", \"looks\") when a more expressive one fits. Concrete images over abstractions: no \"seeking a deeper connection\", \"claims her\", \"steals the breath\", \"sends shivers\", no clinical terms. It must still sound natural to a native player.",
     "- Copy names and nicknames letter by letter. One single paragraph, no quotation marks around it, no emojis unless the original has them.",
     '- "alternative" is a second version with different verbs and different details, the same actions.',
     req.target === "pt"
@@ -166,6 +166,7 @@ const SCHEMA = { type: "object", properties: Object.fromEntries(FIELDS.map((f) =
 
 /** Expressões de cama que o modelo lia errado ("chupa ela" virava beijo na boca). */
 const PLAIN_SCENE: [RegExp, string][] = [
+  [/(?<!\p{L}|se )(deita|senta|encosta)(?= (?:d?[ao]o? lado|junto|com el[ae]|abraçad))/giu, "se $1"],
   [/(?<!\p{L})(mord\p{L}*|lamb\p{L}*) (?:o|os) (l[áa]bios?)(?! d)(?!\p{L})/giu, "$1 o próprio $2"],
   [/(?<!\p{L})chupa(?:r|ndo)? ela(?!\p{L})/giu, "lambe a buceta dela, fazendo sexo oral nela"],
   [/(?<!\p{L})chupa(?:r|ndo)? ele(?!\p{L})/giu, "chupa o pau dele, fazendo sexo oral nele"],
@@ -256,21 +257,26 @@ export async function writeScene(req: SceneRequest, opts: Omit<OllamaOptions, "o
   const kind = kindOf(text, req.heat);
   const normal = kind === "normal";
   const medium = normal ? ACTION[req.target] : EXAMPLES[req.target];
-  const extra = normal ? undefined : LONGER[req.target];
+  const extra = (normal ? ACTION_MORE : LONGER)[req.target];
   const resize = (key: "translation" | "meaning" | "alternative" | "alternative_meaning") =>
     capitalize(req.size === "short" ? medium![key].split(/(?<=\.) /)[0] : req.size === "long" ? medium![key] + (extra?.[key] ?? "") : medium![key], "");
   const example = medium && { translation: resize("translation"), em_portugues: resize("meaning"), alternative: resize("alternative"), alternativa_em_portugues: resize("alternative_meaning") };
+  // O exemplo é de um homem com uma mulher; sem isto, "empurra ele" saía com os papéis trocados.
+  const role = (g: Gender) => (g === "m" ? 'a man ("ele")' : 'a woman ("ela")');
+  const other = req.partner || (!normal && /(?<!\p{L})[dn]?ela(?!\p{L})/iu.test(text) ? "f" : !normal && /(?<!\p{L})[dn]?ele(?!\p{L})/iu.test(text) ? "m" : "");
+  const roles = [req.gender && `The one acting is ${role(req.gender)}.`, other && `The other person is ${role(other)}.`].filter(Boolean).map((r) => ` ${r}`).join("");
   // Tamanho e começo repetidos junto do texto: só no prompt de sistema, o modelo esquecia.
-  const wrap = (t: string) => `Rewrite in ${EN_NAMES[req.target]}. Length: ${SIZE[req.size]}. First word: a verb.\n<text>\n${t}\n</text>`;
+  const wrap = (t: string) => `Rewrite in ${EN_NAMES[req.target]}. Length: ${SIZE[req.size]}. First word: a verb.${roles}\n<text>\n${t}\n</text>`;
   const avoid = avoidWords(text, req.target);
-  const hints = `\n\nWhere it fits, give detail to: ${pickFocus(kind)}.${avoid.length ? `\nOverused, find other words: ${avoid.join(", ")}.` : ""}`;
+  const rich = richWords(kind, req.target);
+  const hints = `\n\nWhere it fits, give detail to: ${pickFocus(kind)}.${avoid.length ? `\nOverused, find other words: ${avoid.join(", ")}.` : ""}${rich ? `\nRich words to draw from; use four or five that fit, correctly inflected, and ignore the rest: ${rich}.` : ""}`;
   const context = contextOf(text);
   const keep = context.length ? `\nBoth versions must say this in some way: ${context.join("; ")}.` : "";
   const plain = plainIdioms(text);
   const ask = { role: "user", content: wrap(normal ? plain : localBody(plainScene(plain), req.target)) + keep + hints };
   const system = { role: "system", content: buildScenePrompt({ ...req, text }) };
   const short = normal ? ACTION_SHORT : "beija o pescoço dela";
-  const shots = example ? [{ role: "user", content: wrap(req.size === "short" ? short : normal ? ACTION_TEXT : EXAMPLE_TEXT) }, { role: "assistant", content: JSON.stringify(example) }] : [];
+  const shots = example ? [{ role: "user", content: wrap(req.size === "short" ? short : normal ? ACTION_TEXT : EXAMPLE_TEXT).replace(roles, normal ? "" : ' The one acting is a man ("ele"). The other person is a woman ("ela").') }, { role: "assistant", content: JSON.stringify(example) }] : [];
   const run = async (messages: { role: string; content: string }[], quiet = false) => {
     const raw = stripThink(await chat(messages, { ...base, text }, {
       ...rest,

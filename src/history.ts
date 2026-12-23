@@ -1,5 +1,5 @@
 // Lógica pura do histórico, sem DOM nem Tauri.
-import { LANGUAGES, type Lang } from "./translator.ts";
+import { LANGUAGES, splitCommand, type Lang, type TalkLine } from "./translator.ts";
 
 export interface HistoryEntry {
   id: string;
@@ -63,6 +63,30 @@ export function addEntry(list: HistoryEntry[], entry: NewEntry): HistoryEntry[] 
 
   let recent = 0;
   return [item, ...list.filter((e) => e !== same && e !== draft)].filter((e) => e.favorite || ++recent <= MAX_RECENT);
+}
+
+const TALK_GAP = 15 * 60 * 1000;
+const TALK_LINES = 5;
+/** Quem fala, quando a mensagem foi copiada com o nome na frente ("Fulana: oi"). */
+const speaker = (text: string) => /^(.+):$/.exec(splitCommand(text).command)?.[1].toLowerCase() ?? "";
+
+/** Falas recentes da mesma conversa, da mais antiga para a mais nova. "other" é o idioma da outra pessoa. */
+export function recentTalk(list: HistoryEntry[], text: string, other: Lang | "" | "auto", now = Date.now()): TalkLine[] {
+  const talk: TalkLine[] = [];
+  let who = speaker(text);
+  let last = now;
+  for (const e of [...list].sort((a, b) => b.at - a.at)) {
+    if (last - e.at > TALK_GAP || talk.length === TALK_LINES) break;
+    if (isPrefix(e.text, text)) continue; // rascunho desta mesma mensagem
+    const lang = e.mode === "send" ? e.target : e.source;
+    if (other && other !== "auto" && lang && lang !== other) continue;
+    const name = e.mode === "received" ? speaker(e.text) : "";
+    if (name && who && name !== who) continue; // outra pessoa do chat
+    who ||= name;
+    talk.unshift({ who: e.mode === "send" ? "me" : "them", text: e.text, translation: e.translation });
+    last = e.at;
+  }
+  return talk;
 }
 
 function isPrefix(a: string, b: string): boolean {

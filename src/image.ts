@@ -3,7 +3,7 @@
 
 import { ollamaChat, type EngineOptions } from "./engine.ts";
 import { detectLang } from "./language.ts";
-import { stripThink, translate, type GlossaryEntry, type Gender, type OllamaOptions, type Tone } from "./translator.ts";
+import { stripThink, translate, type GlossaryEntry, type Gender, type OllamaOptions, type TalkLine, type Tone } from "./translator.ts";
 
 export interface ChatLine {
   name: string;
@@ -83,18 +83,21 @@ export interface ChatOptions extends Omit<OllamaOptions, "onPartial"> {
 
 export async function translateChat(lines: ChatLine[], options: ChatOptions, onLine: (index: number, translation: string) => void): Promise<void> {
   const { glossary, tone, gender, ...opts } = options;
-  for (const [index, { text }] of lines.entries()) {
+  const talk: TalkLine[] = [];
+  for (const [index, { name, text }] of lines.entries()) {
     opts.signal?.throwIfAborted();
     // Já em português, ou só símbolos: não há o que traduzir.
     if (!/\p{L}/u.test(text) || detectLang(text) === "pt") {
       onLine(index, text);
+      if (/\p{L}/u.test(text)) talk.push({ who: "them", text: `${name}: ${text}`, translation: text });
       continue;
     }
     // Uma linha que o modelo não conseguiu não pode apagar as outras: ela fica no original.
-    const result = await translate({ mode: "received", source: "auto", target: "pt", text, glossary, tone, gender }, opts).catch((e: Error) => {
+    const result = await translate({ mode: "received", source: "auto", target: "pt", text, glossary, tone, gender, talk: talk.slice(-4) }, opts).catch((e: Error) => {
       if (opts.signal?.aborted || !/formato inválido|não devolveu/.test(e.message)) throw e;
       return { translation: text };
     });
     onLine(index, result.translation);
+    talk.push({ who: "them", text: `${name}: ${text}`, translation: result.translation });
   }
 }

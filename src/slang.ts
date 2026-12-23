@@ -1,8 +1,9 @@
 // Busca no dicionário. Modelos pequenos inventam significados; só os termos que
 // aparecem em cada mensagem entram no prompt, então o dicionário pode crescer.
 import * as idioms from "./idioms-data.ts";
+import { READY_DE, READY_RU, SEND_DE, SEND_RU } from "./phrases-data.ts";
 import * as data from "./slang-data.ts";
-import type { Lang, Note } from "./translator.ts";
+import type { Gender, Lang, Note } from "./translator.ts";
 
 const parse = (raw: string): Note[] =>
   raw.trim().split("\n").map((line) => {
@@ -65,6 +66,58 @@ export function findIdioms(text: string, lang: Lang): Note[] {
     const m = pattern.exec(text);
     return m ? [{ term: m[0].trim(), meaning }] : [];
   });
+}
+
+const SEND: Partial<Record<Lang, ReturnType<typeof parseIdioms>>> = { de: parseIdioms(SEND_DE), ru: parseIdioms(SEND_RU) };
+/** Expressões em português do texto, com o que um nativo digitaria no lugar. */
+export const sendPhrases = (text: string, target: Lang, gender: Gender = ""): Note[] =>
+  (SEND[target] ?? []).flatMap(({ pattern, meaning }) => {
+    const m = pattern.exec(text);
+    // {ele~ela}: em russo o passado concorda com quem escreve.
+    return m ? [{ term: m[0].trim(), meaning: meaning.replace(/\{(.*?)~(.*?)\}/g, gender === "f" ? "$2" : "$1") }] : [];
+  }).slice(0, 6);
+
+/** Mensagem feita só de expressões conhecidas: sai montada, com a pontuação de quem escreveu. */
+export function readySend(text: string, target: Lang, gender: Gender = ""): string {
+  let found = false;
+  const out = text.split(SEPARATOR).map((part) => {
+    if (!/[\p{L}\p{N}]/u.test(part)) return part;
+    const hit = sendPhrases(part, target, gender).find((n) => n.term.toLowerCase() === part.trim().toLowerCase());
+    if (!hit) return null;
+    found = true;
+    return part.replace(part.trim(), () => hit.meaning.replace(/\?$/, ""));
+  });
+  return found && !out.includes(null) ? out.join("") : "";
+}
+
+const SEPARATOR = /([^\p{L}\p{N}'’()\s-]+\s*|\n+)/u;
+const key = (text: string) => text.toLowerCase().replace(/[’`´]/g, "'").replace(/\s+/g, " ").trim();
+const parseReady = (raw: string) =>
+  new Map(raw.trim().split("\n").map((line) => {
+    const [from, to] = line.split("=");
+    const [translation, alternative] = to.split("|");
+    return [key(from), { translation, alternative }] as const;
+  }));
+const READY: Partial<Record<Lang, ReturnType<typeof parseReady>>> = { de: parseReady(READY_DE), ru: parseReady(READY_RU) };
+/** Palavrinhas que só suavizam a frase: "beruhig dich mal" é "beruhig dich". */
+const FILLER = /(?<!\p{L})(?:mal|denn|doch|eigentlich|же|ка)(?!\p{L})/gu;
+/** Tradução pronta para o português, quando cada pedaço da mensagem é uma frase feita. */
+export function readyPhrase(text: string, lang: Lang | ""): { translation: string; alternative: string } | null {
+  const table = lang && READY[lang];
+  if (!table) return null;
+  // Pontuação, emojis e quebras ficam onde estavam.
+  const parts = text.split(SEPARATOR);
+  const out = { translation: "", alternative: "" };
+  let found = false;
+  for (const part of parts) {
+    const hit = table.get(key(part)) ?? table.get(key(key(part).replace(FILLER, " ")));
+    if (!hit && /[\p{L}\p{N}]/u.test(part)) return null;
+    const space = hit ? [/^\s*/.exec(part)![0], /\s*$/.exec(part)![0]] : ["", ""];
+    found ||= !!hit;
+    out.translation += hit ? space[0] + hit.translation + space[1] : part;
+    out.alternative += hit ? space[0] + hit.alternative + space[1] : part;
+  }
+  return found ? out : null;
 }
 
 /** Termos de jogo presentes no texto que o idioma não define de outro jeito. */

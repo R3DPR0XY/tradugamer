@@ -12,6 +12,8 @@ const EXPLICIT = word(
   "polla|coño|follar?|tetas|gim(?:e|iendo)|desnud[ao]|bite dure|chatte|baiser|cazzo|figa|scopare|schwanz|muschi|ficken|член|киск\\p{L}*|трахат?\\p{L}*|kutas\\p{L}*|cipk\\p{L}*",
 );
 const TENDER = word(
+  // Corpo a corpo com a outra pessoa: por cima, na cama, pegando na cintura ou nas costas dela.
+  "(?:por|em) cima d(?:el[ae]|ess[ae])|(?:n[ao]|pr[ao]|contra a) (?:cama|colchão|parede|chuveiro|banheira)|deit\\p{L}*(?: \\p{L}+)? (?:com|em|d?o lado d|junto d?|n)?el[ae]|(?:costas|braços|corpo|boca|pele|barriga|orelha|ouvido|quadris|pernas|cabelos?|nuca|queixo|olhos) del[ae]|cavalg\\p{L}*|rebol\\p{L}*|sarr\\p{L}+|roç\\p{L}+|arranh\\p{L}+|provoc\\p{L}+|língua|entre as pernas|colad[ao]s?|agarradinh\\p{L}*|dorm\\p{L}+ abraçad\\p{L}*|on top of (?:him|her)|(?:his|her) (?:body|mouth|back|skin|legs)|(?:in|on|onto) the bed|straddl\\p{L}*|grind\\p{L}*|encima de (?:él|ella)|la cama|su (?:cuerpo|boca|piel|espalda)|" +
   "beij\\p{L}*|pescoço|coxas?|(?:no|n[oa]) colo|cintura|quadril|bunda|lamb(?:e|er|endo)|mord\\p{L}* (?:o|os|seu|seus) l[áa]bios?|sussur+a\\p{L}* no ouvido|coladinh\\p{L}*|seduz\\p{L}*|sensual\\p{L}*|(?:tira|abre|levanta|desabotoa) (?:a|o) (?:blusa|roupa|saia|vestido|camisa|calça)|" +
   "kiss\\p{L}*|neck|thighs?|lap|waist|hips|lick\\p{L}*|bites? (?:his|her|my) lips?|seduc\\p{L}*|undress\\p{L}*|bes(?:a|ar|os?|ando)|cuello|muslos?|cintura|embrass\\p{L}*|bacia\\p{L}*|küss\\p{L}*|целу\\p{L}*|całuj\\p{L}*",
 );
@@ -25,15 +27,15 @@ const PLAIN = word(
 export function kindOf(text: string, heat: Heat): Kind {
   if (heat !== "auto") return heat;
   if (EXPLICIT.test(text) || /肉棒|小穴|操[你她他]|呻吟|裸/u.test(text)) return "explicit";
-  if ((TENDER.test(text) || /[吻亲]/u.test(text)) && !PLAIN.test(text)) return "sensual";
+  if ((TENDER.test(text) || /[吻亲]/u.test(text)) && !PLAIN.test(text)) return "hot";
   return "normal";
 }
 
 /** Muletas: medidas nas respostas, apareciam em quase todas. */
 const CRUTCH: Partial<Record<Lang, string>> = {
-  pt: "sentindo, calor, suave, suavemente, lentamente, macia, ritmo, respiração, intensidade, explorando, deliberada, promessa, tensão, convite silencioso, palpável, expectativa, intimidade, conexão",
-  en: "rhythm, savoring, deliberate, lingering, warmth, gentle, softness, tracing, exploration, intoxicating, shiver, anticipation, intensity, palpable, silent invitation, intimacy, connection",
-  es: "ritmo, sintiendo, calor, suave, suavemente, lentamente, intensidad, explorando, deliberada, promesa, tensión, invitación silenciosa, palpable, intimidad, conexión",
+  pt: "sentindo, suave, suavemente, lentamente, macia, ritmo, intensidade, explorando, deliberada, promessa, tensão, convite silencioso, palpável, expectativa, intimidade, conexão",
+  en: "rhythm, savoring, deliberate, lingering, softness, tracing, exploration, intoxicating, shiver, anticipation, intensity, palpable, silent invitation, intimacy, connection",
+  es: "ritmo, sintiendo, suave, suavemente, lentamente, intensidad, explorando, deliberada, promesa, tensión, invitación silenciosa, palpable, intimidad, conexión",
   fr: "rythme, sentant, chaleur, doucement, lentement, douceur, intensité, promesse, frisson",
   it: "ritmo, sentendo, calore, dolcemente, lentamente, morbida, intensità, promessa, brivido",
   de: "rhythmus, spürt, wärme, sanft, langsam, weich, intensität, versprechen",
@@ -53,6 +55,55 @@ export function avoidWords(source: string, target: Lang): string[] {
   const again = [...count].filter(([, n]) => n > 1).map(([w]) => w);
   const typed = source.toLowerCase();
   return [...new Set([...(CRUTCH[target]?.split(", ") ?? []), ...again])].filter((w) => !typed.includes(w.slice(0, 5))).slice(0, 28);
+}
+
+/** Só proibir empobrece: aqui estão palavras boas para pôr no lugar. Verbos, adjetivos e substantivos. */
+const RICH: Partial<Record<Lang, Record<"normal" | "close", [string, string, string]>>> = {
+  pt: {
+    close: [
+      "percorrer, contornar, roçar, cravar, enlaçar, prensar, arfar, mordiscar, sugar, saborear, devorar, entrelaçar, afundar, arquear, ofegar, murmurar, entreabrir, enroscar, provocar, estremecer, apertar, encaixar, traçar",
+      "faminto, voraz, rouco, úmido, ardente, trêmulo, ávido, febril, atrevido, aveludado, insaciável, entrecortado, malicioso, demorado, colado, desavergonhado",
+      "nuca, quadril, clavícula, gemido, hálito, ânsia, fôlego, contorno, arrepio, ardor, fome, malícia, cintura, sussurro, desejo, pulso",
+    ],
+    normal: [
+      "disparar, arrancar, brandir, cambalear, resmungar, bufar, escancarar, encarar, avançar, despencar, estalar, ranger, ecoar, retumbar, arfar, investir, contornar, empunhar, rosnar, vacilar, espreitar",
+      "feroz, cortante, ofegante, ágil, brusco, implacável, sorrateiro, sombrio, desajeitado, abafado, estridente, firme, gélido, exausto, certeiro, teimoso",
+      "suor, poeira, estalo, relance, ímpeto, fôlego, penumbra, punho, fúria, silêncio, faísca, vulto, sobressalto, eco",
+    ],
+  },
+  en: {
+    close: [
+      "trail, graze, sink, coil, pin, nip, devour, tangle, arch, murmur, part, press, tease, shudder, claw, drag, cup, hitch, melt, pull",
+      "hungry, husky, damp, burning, greedy, feverish, ragged, velvet, shameless, wicked, unhurried, breathless, aching, slick, heated",
+      "nape, hip, collarbone, moan, breath, ache, pulse, curve, shiver, hunger, waist, whisper, grin, heat, craving",
+    ],
+    normal: [
+      "bolt, slam, wrench, brandish, stagger, mutter, snarl, lunge, plummet, crack, echo, vault, skid, grip, smirk, creep, whirl, hurl, scramble, glare",
+      "fierce, ragged, nimble, brisk, relentless, stealthy, grim, clumsy, muffled, shrill, steady, icy, weary, stubborn, jagged",
+      "sweat, dust, clatter, glance, breath, gloom, fist, fury, silence, spark, shadow, jolt, echo, grit",
+    ],
+  },
+  es: {
+    close: [
+      "recorrer, rozar, clavar, enredar, aprisionar, jadear, mordisquear, saborear, devorar, entrelazar, hundir, arquear, murmurar, entreabrir, provocar, estremecer, apretar",
+      "hambriento, voraz, ronco, húmedo, ardiente, tembloroso, ávido, febril, atrevido, aterciopelado, insaciable, entrecortado, travieso",
+      "nuca, cadera, clavícula, gemido, aliento, ansia, pulso, contorno, escalofrío, ardor, hambre, malicia, cintura, susurro",
+    ],
+    normal: [
+      "arremeter, arrancar, blandir, tambalearse, gruñir, resoplar, encarar, desplomarse, crujir, retumbar, empuñar, acechar, vacilar, lanzarse",
+      "feroz, cortante, jadeante, ágil, brusco, implacable, sigiloso, sombrío, torpe, sordo, estridente, certero, helado, exhausto",
+      "sudor, polvo, chasquido, vistazo, ímpetu, aliento, penumbra, puño, furia, silencio, chispa, sombra, eco",
+    ],
+  },
+};
+/** Um punhado sorteado por cena: a lista inteira faria todas saírem iguais. */
+export function richWords(kind: Kind, target: Lang, random = Math.random): string {
+  const lists = RICH[target]?.[kind === "normal" ? "normal" : "close"];
+  const draw = (list: string, n: number) => {
+    const words = list.split(", ");
+    return Array.from({ length: n }, () => words.splice(Math.floor(random() * words.length), 1)[0]);
+  };
+  return lists ? lists.flatMap((list, i) => draw(list, [6, 4, 4][i])).join(", ") : "";
 }
 
 const FOCUS: Record<"normal" | "close", string[]> = {
@@ -77,6 +128,15 @@ export const ACTION_SHORT = "pula o muro";
 const MEANING = "apoia as mãos no muro e passa por cima num salto só, raspando o joelho no tijolo. Cai do outro lado e dispara até o portão, a mochila batendo nas costas.";
 const OTHER = "toma impulso, agarra a beirada do muro e joga o corpo para o outro lado. Mal toca o chão e já corre para o portão, olhando por cima do ombro.";
 const action = (translation: string, alternative: string): Example => ({ translation, meaning: MEANING, alternative, alternative_meaning: OTHER });
+/** Continuação do exemplo no tamanho longo; sem ela, o modelo escrevia curto. */
+const MORE = " Aperta o passo quando ouve o ranger da corrente, o ar gelado queimando na garganta. Estica o braço e agarra a grade no último instante, ofegante.";
+const OTHER_MORE = " Desvia de uma poça sem diminuir, os tênis estalando no asfalto molhado. Alcança a maçaneta com um tranco e espia por entre as barras, o peito subindo e descendo.";
+const more = (translation: string, alternative: string): Example => ({ translation, meaning: MORE, alternative, alternative_meaning: OTHER_MORE });
+export const ACTION_MORE: Partial<Record<Lang, Example>> = {
+  pt: { translation: MORE, meaning: "", alternative: OTHER_MORE, alternative_meaning: "" },
+  en: more(" Picks up the pace at the creak of the chain, icy air burning in his throat. Stretches out an arm and grabs the bars at the last second, panting.", " Swerves around a puddle without slowing, sneakers slapping the wet asphalt. Reaches the handle with a jolt and peers between the bars, chest heaving."),
+  es: more(" Aprieta el paso al oír el crujido de la cadena, el aire helado quemándole la garganta. Estira el brazo y agarra la reja en el último instante, jadeando.", " Esquiva un charco sin frenar, las zapatillas chasqueando en el asfalto mojado. Alcanza el picaporte de un tirón y espía entre los barrotes, con el pecho agitado."),
+};
 export const ACTION: Record<Lang, Example> = {
   pt: { translation: MEANING, meaning: "", alternative: OTHER, alternative_meaning: "" },
   en: action("plants both hands on the wall and clears it in one jump, scraping a knee on the brick. Drops to the other side and bolts for the gate, backpack thumping against his back.", "takes a run-up, grabs the top of the wall and throws himself over. Barely touches the ground before he's racing to the gate, glancing over his shoulder."),
@@ -95,6 +155,13 @@ const CONTEXT: [typed: string, kept: string][] = [
   ["de quatro", "quatro"], ["de lado", "lado"], ["n[oa] colo", "colo"], ["de joelhos?|ajoelh\\p{L}*", "joelh"], ["em p[eé]|de p[eé]", "(?<!\\p{L})p[eé]s?(?!\\p{L})|ergu|levant"],
   ["deitad[ao]", "deit|estend|estir"], ["sentad[ao]", "sent|acomod"], ["abraçad[ao]", "abra[çc]|braços"], ["amarrad[ao]", "amarr|pres"], ["de olhos fechados", "olhos|pálpebras"],
   ...["cama", "sof[aá]", "parede", "banheiro", "chuveiro", "banheira", "cozinha", "carro", "mesa", "cadeira", "varanda", "praia", "piscina", "quarto", "chuva", "escada", "janela", "floresta", "elevador", "balada", "pista", "rua"].map((w): [string, string] => [`(?:n[oa]s?|d[oa]|pel[oa]|contra [oa]|embaixo d[oa]|atr[aá]s d[oa]) ${w}`, w]),
+  // A parte do corpo que a pessoa escolheu: "segura os braços dela" não pode virar cintura.
+  ...["ela", "ele"].flatMap((who) =>
+    ([["braços?", "bra[çc]os?"], ["mãos?|maos?", "mãos?|dedos"], ["pernas?", "pernas?"]] as const).map(([typed, kept]): [string, string] => [`(?:${typed}) d${who}`, `(?:${kept}) d${who}|(?:seus?|suas?) (?:${kept})`]),
+  ),
+  ...([["pescoço", "pescoço|nuca|garganta"], ["coxas?", "coxas?"], ["cintura", "cintura|quadril"], ["cabelos?", "cabel|fios|mecha|madeixa"], ["costas", "costas|coluna"], ["ouvido|orelha", "ouvido|orelha"], ["rosto", "rosto|face|bochecha"], ["olhos", "olh"], ["boca", "boca|lábio|beij"], ["barriga", "barriga|ventre|abd"], ["bunda", "bunda|nádega"]] as const).map(
+    ([typed, kept]): [string, string] => [`(?:${typed}) d(?:ela|ele)`, kept],
+  ),
 ];
 const RULES = CONTEXT.map(([typed, kept]) => ({ typed: new RegExp(`(?<!\\p{L})(?:${typed})(?!\\p{L})(?: d?(?:el[ae]|mim))?`, "iu"), kept: new RegExp(kept, "iu") }));
 
