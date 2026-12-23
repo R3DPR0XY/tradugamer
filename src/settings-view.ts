@@ -48,7 +48,7 @@ export function initSettingsView({ data, persist, reconnect }: Host) {
   function startCapture(which: Which) {
     if (capturing === which) return void stopCapture();
     capturing = which;
-    report("shortcut-message", "Esc cancela e Backspace deixa sem atalho.");
+    report("shortcut-message", "Use Ctrl ou Alt com outra tecla. Esc cancela e Backspace deixa sem atalho.");
     renderKeys();
     // Com os atalhos ligados, apertar o atual abriria a janelinha em vez de chegar aqui.
     if (isTauri()) void invoke("set_shortcuts", { received: "", send: "" });

@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addsRough, buildScenePrompt, cleanMeaning, cleanScene, localBody, mentionsMinor, plainScene } from "../src/scene.ts";
+import { avoidWords, contextOf, kindOf, lostContext, pickFocus, rememberWords } from "../src/scene-words.ts";
+import { addsRough, buildScenePrompt, cleanMeaning, cleanScene, fixOutput, localBody, mentionsMinor, plainScene } from "../src/scene.ts";
 
 test("a narração sai com um /me só, sem sujeito e numa linha", () => {
-  assert.equal(cleanScene("beija ela", "/me She kisses her neck.\nSlowly.", "en"), "/me kisses her neck. slowly.");
+  assert.equal(cleanScene("beija ela", "/me She kisses her neck.\nSlowly.", "en"), "/me kisses her neck. Slowly.");
   assert.equal(cleanScene("Beija ela.", "ele beija o pescoço dela", "pt"), "/me Beija o pescoço dela.");
   assert.equal(cleanScene("beija ela", "他的手", "zh"), "/me 他的手");
 });
@@ -35,4 +36,43 @@ test("palavra em português não sobra no outro idioma", () => {
 test("violência que o jogador não escreveu é percebida", () => {
   assert.ok(addsRough("mete com mais força", "penetra con más violencia"));
   assert.ok(!addsRough("mete com mais força", "thrusts harder into her"));
+});
+test("depois do ponto começa com maiúscula, mesmo com o original em minúsculo", () => {
+  assert.equal(cleanScene("beija ela", "Beija ela. aperta a cintura... ri baixo! olha pra ela.", "pt"), "/me beija ela. Aperta a cintura... Ri baixo! Olha pra ela.");
+  assert.equal(cleanScene("abraça a MoonRabbit", "hugs moonrabbit. then i'm gone", "en"), "/me hugs MoonRabbit. Then I'm gone");
+  assert.equal(cleanScene("zieht das schwert", "Zieht das Schwert. rennt los", "de"), "/me zieht das Schwert. Rennt los");
+});
+test("português quebrado é arrumado", () => {
+  assert.equal(cleanScene("x", "Corre. Desvia-se do tiro", "pt"), "/me corre. Se desvia do tiro");
+  assert.equal(cleanScene("x", "assenta-se perto de ela, a pele macia da dela, aproximando-se", "pt"), "/me se assenta perto dela, a pele macia dela, se aproximando");
+});
+test("o automático segue a ação escrita", () => {
+  for (const t of ["saca a espada", "soca ele e segura pelo pescoço", "tropeça e cai de cara", "beija a testa da filha", "goza com a cara dele", "mete o pé na porta", "come um pão"]) assert.equal(kindOf(t, "auto"), "normal", t);
+  for (const t of ["beija ela devagar", "morde o labio olhando pra ela", "kisses her neck"]) assert.equal(kindOf(t, "auto"), "sensual", t);
+  for (const t of ["mete nela com força", "chupa ela", "fucks her"]) assert.equal(kindOf(t, "auto"), "explicit", t);
+  assert.equal(kindOf("saca a espada", "hot"), "hot");
+});
+test("ação comum não ganha instrução sexual", () => {
+  const p = buildScenePrompt({ text: "saca a espada", target: "en", heat: "auto", size: "medium", gender: "m", partner: "", glossary: [] });
+  assert.doesNotMatch(p, /erotic|fuck|desire/);
+  assert.match(p, /Nothing sexual/);
+});
+test("palavras das últimas cenas são evitadas, menos as que a pessoa escreveu", () => {
+  rememberWords(["segura firme o cotovelo"]);
+  rememberWords(["encosta o cotovelo"]);
+  assert.ok(avoidWords("beija ela", "pt").includes("cotovelo"));
+  assert.ok(!avoidWords("bate com o cotovelo no ritmo", "pt").some((w) => w === "cotovelo" || w === "ritmo"));
+  assert.notEqual(...(pickFocus("normal", () => 0).split("; in the alternative: ") as [string, string]));
+});
+test("morder o lábio sem dono é o próprio lábio", () => assert.equal(plainScene("morde o labio olhando pra ela"), "morde o próprio labio olhando pra ela"));
+test("posição e lugar que sumiram são percebidos", () => {
+  const typed = "por cima dela na cama beija o pescoço";
+  assert.deepEqual(contextOf(typed), ["por cima dela", "na cama"]);
+  assert.deepEqual(lostContext(typed, "beija o pescoço dela com vontade"), ["por cima dela", "na cama"]);
+  assert.deepEqual(lostContext(typed, "Com o corpo sobre o dela, afunda ela no colchão da cama"), []);
+  assert.deepEqual(contextOf("corre rápido"), []);
+});
+test("palavra inventada na narração é trocada, vocabulário e nomes não", async () => {
+  const spell = async () => [{ word: "sirve", suggestions: ["serve"] }, { word: "MoonRabit", suggestions: ["Moonrabbit"] }, { word: "xpto", suggestions: ["teto"] }];
+  assert.equal(await fixOutput("/me sirve café pra MoonRabit xpto", "pt", "serve", { spell }), "/me serve café pra MoonRabit xpto");
 });

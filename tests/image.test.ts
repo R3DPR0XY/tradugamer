@@ -49,3 +49,13 @@ test("translateChat não chama o modelo para o que já é português e respeita 
   assert.deepEqual(got, lines.map((l) => l.text));
   await assert.rejects(translateChat(lines, { ...opts, glossary: [], tone: "slang", signal: AbortSignal.abort() }, () => {}));
 });
+test("uma linha que o modelo errou fica no original e as outras saem", async () => {
+  let n = 0;
+  globalThis.fetch = (async () => {
+    const content = n++ === 0 ? "isso não é JSON" : JSON.stringify({ detected: "en", translation: "já volto", alternative: "", intent: "", notes: [] });
+    return new Response(`${JSON.stringify({ message: { content }, done: true })}\n`);
+  }) as typeof fetch;
+  const out: string[] = [];
+  await translateChat([{ name: "a", text: "where are you" }, { name: "b", text: "be right back" }], { ...opts, spell: async () => [], glossary: [], tone: "slang" }, (_, t) => out.push(t));
+  assert.deepEqual(out, ["where are you", "já volto"]);
+});

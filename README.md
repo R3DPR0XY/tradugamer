@@ -10,7 +10,7 @@ Tradutor de chat para quem joga com gente de outros países. Ele adapta gírias,
 - **Recebi:** traduz para o português e explica as gírias e a intenção da pessoa.
 - **Atalhos no jogo:** traduza o que copiou ou escreva uma resposta sem sair do jogo.
 - **Print:** cole um print do chat e veja cada mensagem traduzida, com o nome de quem falou.
-- **Modo /me:** deixa ações de roleplay mais detalhadas. Pode gerar texto adulto, então essa aba é só para maiores de 18 anos.
+- **Modo /me:** melhora a escrita e os detalhes de ações de roleplay, de luta e comédia a romance, seguindo o que você escreveu. Pode gerar texto adulto, então essa aba é só para maiores de 18 anos.
 - **Histórico, favoritos e glossário** próprio, com importar e exportar.
 - Corrige erros de digitação, detecta o idioma e mantém seus nicks e minúsculas como você escreveu.
 

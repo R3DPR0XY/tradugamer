@@ -37,6 +37,19 @@ export const isLocalUrl = (url: string): boolean => /^http:\/\/(localhost|127\.0
 const FILE = "data.json";
 const appData = { baseDir: BaseDirectory.AppData };
 
+/** Lê um arquivo do app; null se não existe. Insiste um pouco: antivírus e gravação em curso travam o arquivo por instantes. */
+export async function readSaved(file: string): Promise<string | null> {
+  if (!isTauri()) return localStorage.getItem(file);
+  for (let tries = 0; ; tries++) {
+    try {
+      return (await exists(file, appData)) ? await readTextFile(file, appData) : null;
+    } catch (e) {
+      if (tries === 5) throw e;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+}
+
 function recentList<T extends string>(value: unknown, fallback: T[], valid: (v: string) => boolean): T[] {
   const list = Array.isArray(value) ? [...new Set(value.filter((v) => typeof v === "string" && valid(v)))] : [];
   return [...list, ...fallback.filter((v) => !list.includes(v))].slice(0, 3) as T[];
@@ -61,7 +74,7 @@ function parseData(value: unknown): Data {
     scene: {
       target: lang(d.scene?.target, "en"),
       partner: d.scene?.partner === "m" || d.scene?.partner === "f" ? d.scene.partner : "",
-      heat: ["sensual", "hot", "explicit"].includes(d.scene?.heat) ? d.scene.heat : "hot",
+      heat: ["auto", "sensual", "hot", "explicit"].includes(d.scene?.heat) ? d.scene.heat : "auto",
       size: ["short", "medium", "long"].includes(d.scene?.size) ? d.scene.size : "medium",
     },
     model: str(d.model, "gemma4:e2b"),
@@ -82,8 +95,7 @@ function parseData(value: unknown): Data {
 export async function loadData(): Promise<{ data: Data; warning: string }> {
   let text: string | null = null;
   try {
-    if (!isTauri()) text = localStorage.getItem(FILE);
-    else if (await exists(FILE, appData)) text = await readTextFile(FILE, appData);
+    text = await readSaved(FILE);
     return { data: parseData(text === null ? {} : JSON.parse(text)), warning: "" };
   } catch {
     let warning = "Não consegui ler seus dados salvos. O Tradugamer abriu com as configurações padrão.";

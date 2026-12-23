@@ -56,6 +56,7 @@ let models: Model[] = [];
 let quiet = isTauri() && (await invoke<boolean>("started_minimized"));
 let connection = 0;
 let idleTimer = 0;
+let offTimer = 0;
 
 function setStatus(next: Status) {
   status = next;
@@ -67,8 +68,20 @@ function setStatus(next: Status) {
   clearTimeout(idleTimer);
   if (next === "ready") idleTimer = window.setTimeout(() => setStatus("unloaded"), 30 * 60_000);
   $("help-off").hidden = next !== "off";
+  clearTimeout(offTimer);
+  if (next === "off") offTimer = window.setTimeout(watchOllama, 3000);
   $("help-nomodel").hidden = next !== "nomodel";
   if (running) showWaiting();
+}
+
+/** O Ollama demora para abrir: quando ele responder, conecta e retoma a tradução sozinho. */
+async function watchOllama() {
+  const up = await listModels(data.baseUrl).then(() => true, () => false);
+  if (status !== "off") return;
+  if (!up) return void (offTimer = window.setTimeout(watchOllama, 3000));
+  showError("");
+  await connect();
+  if (!running && !translation && !$("view-translate").hidden) scheduleRun(0);
 }
 
 async function load(name: string) {
@@ -432,11 +445,20 @@ $<HTMLSelectElement>("gender").onchange = (event) => {
   scheduleRun(0);
 };
 sourceSelect.onchange = () => {
-  change(() => (data[data.mode].source = sourceSelect.value as Lang | "auto"));
+  change(() => {
+    const before = currentSource();
+    data[data.mode].source = sourceSelect.value as Lang | "auto";
+    // Do mesmo idioma para ele mesmo não há tradução: os lados trocam.
+    if (data.mode === "send" && data.send.source === data.send.target) data.send.target = before !== "auto" ? before : data.send.target === "pt" ? "en" : "pt";
+  });
   scheduleRun(0);
 };
 targetSelect.onchange = () => {
-  change(() => (data.send.target = targetSelect.value as Lang));
+  change(() => {
+    const before = data.send.target;
+    data.send.target = targetSelect.value as Lang;
+    if (data.send.source === data.send.target) data.send.source = before;
+  });
   scheduleRun(0);
 };
 
@@ -503,8 +525,10 @@ document.addEventListener("keydown", (event) => {
 async function copy(button: HTMLButtonElement, text: string) {
   try {
     await navigator.clipboard.writeText(text);
+    if (button.textContent === "Copiado") return;
+    const label = button.textContent;
     button.textContent = "Copiado";
-    setTimeout(() => (button.textContent = "Copiar"), 1500);
+    setTimeout(() => (button.textContent = label), 1500);
   } catch {
     showError("Não consegui copiar. Selecione o texto e use Ctrl+C.");
   }

@@ -90,7 +90,11 @@ export async function translateChat(lines: ChatLine[], options: ChatOptions, onL
       onLine(index, text);
       continue;
     }
-    const result = await translate({ mode: "received", source: "auto", target: "pt", text, glossary, tone, gender }, opts);
+    // Uma linha que o modelo não conseguiu não pode apagar as outras: ela fica no original.
+    const result = await translate({ mode: "received", source: "auto", target: "pt", text, glossary, tone, gender }, opts).catch((e: Error) => {
+      if (opts.signal?.aborted || !/formato inválido|não devolveu/.test(e.message)) throw e;
+      return { translation: text };
+    });
     onLine(index, result.translation);
   }
 }

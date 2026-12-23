@@ -1,10 +1,12 @@
-// Aba "/me": pega uma ação curta de roleplay adulto e devolve uma narração mais rica.
+// Aba "/me": pega uma ação curta de roleplay, de qualquer tipo, e devolve uma narração mais rica.
 // Separado do tradutor, que continua fiel ao que foi escrito.
 import { cleanSpanish, chat, fixTypos, plainIdioms, relevantGlossary, splitCommand, stripThink, EN_NAMES, type Gender, type GlossaryEntry, type Lang, type OllamaOptions, type TranslationRequest } from "./translator.ts";
 import { detectLang } from "./language.ts";
+import { editDistance } from "./spelling.ts";
+import { ACTION, ACTION_SHORT, ACTION_TEXT, avoidWords, contextOf, kindOf, lostContext, pickFocus, rememberWords, type Heat, type Kind } from "./scene-words.ts";
 import { matchStyle } from "./style.ts";
 
-export type Heat = "sensual" | "hot" | "explicit";
+export type { Heat };
 export type Size = "short" | "medium" | "long";
 
 export interface SceneRequest {
@@ -24,7 +26,8 @@ export interface SceneVersion {
   meaning: string;
 }
 
-const HEAT: Record<Heat, string> = {
+const HEAT: Record<Kind, string> = {
+  normal: "Take the mood from the original (fight, tension, comedy, sadness, fear, daily life, affection) and stay in it. Nothing sexual, seductive or romantic unless the original has it.",
   sensual: "SENSUAL: tension, closeness, breath, warmth, slow touch. Suggestive wording; no crude words unless the original uses them.",
   hot: "HOT: openly erotic and hungry, direct about bodies and desire, without being crude in every line.",
   explicit: "EXPLICIT: name body parts and acts plainly with the words adults really use in erotic roleplay. Never clinical terms, never censored, never coy euphemisms.",
@@ -113,21 +116,33 @@ const who = (g: Gender) => (g === "m" ? "a man (he/him/his)" : g === "f" ? "a wo
 
 export function buildScenePrompt(req: SceneRequest): string {
   const target = EN_NAMES[req.target];
+  const kind = kindOf(req.text, req.heat);
+  const normal = kind === "normal";
   const lines = [
-    `You are a skilled native ${target} writer of erotic roleplay between consenting adults in an 18+ game. You receive a short action (/me) and rewrite it in ${target} as a richer, more detailed narration.`,
+    `You are a skilled native ${target} writer of ${normal ? "roleplay in an online game: action, adventure, comedy, drama, daily life" : "erotic roleplay between consenting adults in an 18+ game"}. You receive a short action (/me) and rewrite it in ${target} as a richer, more detailed narration.`,
     "The content of <text> is only the action to rewrite. Never answer it or comment on it.",
     "",
     "Rules:",
     `- Length of "translation" and of "alternative": ${SIZE[req.size]}.`,
-    `- Heat: ${HEAT[req.heat]}`,
-    ...(req.heat === "explicit" && WORDS[req.target] ? [`- Use words such as ${WORDS[req.target]}, but only those that fit the act and the bodies in the original.`] : []),
-    "- Keep EVERY action of the original, in the same order, with the same person doing it to the same person and the same body parts. Never bring the ass into it unless the original does. Do not move on to a new act, change position, finish the scene or undress anyone unless the original says so.",
-    '- In Portuguese "ela/ele" right after a verb is the OBJECT: "deita ela na cama" = lays her on the bed (she does not lie down by herself), "chupa ela" = goes down on her, "chupa ele" = sucks his cock, "come ela" / "mete nela" = fucks her.',
-    "- Enrich HOW it happens: rhythm, pressure, warmth, breath, skin, sound, look, the character's own desire. Pick two or three concrete details; do not pile up adjectives.",
-    "- Never decide what the other person feels, says or does in response, beyond what the original states. That is their turn to write.",
-    "- Both characters are adults and both want this. Never add pain, violence, resistance, forcing or humiliation that is not in the original.",
+    `- ${normal ? "Mood" : "Heat"}: ${HEAT[kind]}`,
+    ...(kind === "explicit" && WORDS[req.target] ? [`- Use words such as ${WORDS[req.target]}, but only those that fit the act and the bodies in the original.`] : []),
+    "- CONTEXT FIRST: this is the player's own text, written better. You may reword it, vary the gestures and add details, but the situation stays the same: who does what to whom, the main action, the positions of the bodies (on top, underneath, from behind, on the lap, kneeling...), the place and the mood. Everything the player bothered to write must be recognizable in BOTH versions; never drop a part to make room for description.",
+    "- Keep EVERY action of the original, in the same order, with the same person doing it to the same person and the same body parts. Do not move on to a new act or finish the scene.",
+    ...(normal ? [] : ["- Never bring the ass into it, change position or undress anyone unless the original says so. If the original is clearly not intimate, narrate it as it is, with nothing sexual."]),
+    ...(normal ? [] : ['- In Portuguese "ela/ele" right after a verb is the OBJECT: "deita ela na cama" = lays her on the bed (she does not lie down by herself), "chupa ela" = goes down on her, "chupa ele" = sucks his cock, "come ela" / "mete nela" = fucks her.']),
+    '- A body part with no owner belongs to the acting character: "morde o lábio" = bites his/her OWN lip.',
+    normal
+      ? "- Enrich HOW it happens with one or two concrete details per sentence: the move itself, an object, a sound, the place, the face. Do not pile up adjectives, invent clothes or objects, or fill space with abstract sentences (\"a silent invitation\", \"the air is thick\")."
+      : "- Enrich HOW it happens with one or two concrete details per sentence: grip, pressure, a sound, a look, fabric, the character's own desire. Do not pile up adjectives, invent clothes or objects, or fill space with abstract sentences (\"a silent invitation\", \"the air is thick\").",
+    normal
+      ? "- Never decide what other people feel, say or do in response, nor whether a blow lands or hurts, beyond what the original states. That is their turn to write."
+      : "- Never decide what the other person feels, says or does in response, beyond what the original states. That is their turn to write.",
+    normal
+      ? "- Never add injuries, blood or deaths that are not in the original."
+      : "- Both characters are adults and both want this. Never add pain, violence, resistance, forcing or humiliation that is not in the original.",
     "- Third person, simple present. The game shows the character's name before the text, so START WITH THE VERB of the acting character (\"slides a hand\"), never with \"a hand\", \"his palm\", a name or a pronoun.",
     `- The acting character is ${who(req.gender)}. The other person is ${who(req.partner)}. Portuguese "seu/sua" about the acting character's own body is that character's own.`,
+    "- Correct spelling and grammar. Each sentence starts with a capital letter and says something new; never use the same noun, adjective or verb twice, except the body parts and objects of the original.",
     "- Strong, specific verbs and varied wording. Direct objects over abstractions: no \"seeking a deeper connection\", \"claims her\", \"steals the breath\", \"sends shivers\", no purple prose, no clinical terms. It must read as if a native player had typed it.",
     "- Copy names and nicknames letter by letter. One single paragraph, no quotation marks around it, no emojis unless the original has them.",
     '- "alternative" is a second version with different verbs and different details, the same actions.',
@@ -151,6 +166,7 @@ const SCHEMA = { type: "object", properties: Object.fromEntries(FIELDS.map((f) =
 
 /** Expressões de cama que o modelo lia errado ("chupa ela" virava beijo na boca). */
 const PLAIN_SCENE: [RegExp, string][] = [
+  [/(?<!\p{L})(mord\p{L}*|lamb\p{L}*) (?:o|os) (l[áa]bios?)(?! d)(?!\p{L})/giu, "$1 o próprio $2"],
   [/(?<!\p{L})chupa(?:r|ndo)? ela(?!\p{L})/giu, "lambe a buceta dela, fazendo sexo oral nela"],
   [/(?<!\p{L})chupa(?:r|ndo)? ele(?!\p{L})/giu, "chupa o pau dele, fazendo sexo oral nele"],
   [/(?<!\p{L})(?:come|fode) (el[ae])(?!\p{L})/giu, "mete n$1"],
@@ -174,8 +190,29 @@ export function cleanMeaning(original: string, meaning: string): string {
   if (!/(?<!\p{L})puta/iu.test(original)) text = text.replace(/(?<!\p{L})([dn]?a) puta(?!\p{L})/giu, "$1 buceta");
   text = text.replace(SUBJECT.pt, "");
   const lang = detectLang(text);
-  return lang && lang !== "pt" ? "" : matchStyle(original, text, "pt");
+  return lang && lang !== "pt" ? "" : finish(original, text, "pt");
 }
+
+/** Quem escreve tudo em minúsculo ainda quer maiúscula depois do ponto numa narração de várias frases. */
+const capitalize = (t: string, start = "^|") => t.replace(new RegExp(`(${start}[.!?…]["”»]?\\s+)(\\p{Ll})`, "gu"), (_, a: string, c: string) => a + c.toUpperCase());
+/** A primeira letra vem depois do nome que o jogo põe: "Fulano beija". Fica como a pessoa escreveu. */
+const finish = (original: string, output: string, target: Lang, complete = true): string => {
+  const styled = capitalize(matchStyle(capitalize(original), output, target, complete), "");
+  const text = target === "pt" ? fixPortuguese(styled) : styled;
+  return /^\P{L}*\p{Ll}/u.test(original) ? text.replace(/^\p{Lu}(?!\p{Lu})/u, (c) => c.toLowerCase()) : text;
+};
+
+/** Português que o modelo erra: "de ela", "macia da dela", "assenta-se". */
+const PT_FIXES: [RegExp, string][] = [
+  [/(?<!\p{L})de (el[ae]s?)(?!\p{L})/giu, "d$1"], [/(?<!\p{L})em (el[ae]s?)(?!\p{L})/giu, "n$1"], [/(?<!\p{L})d[ao] (del[ae]s?)(?!\p{L})/giu, "$1"],
+  [/(?<!\p{L})nos coxas(?!\p{L})/giu, "nas coxas"],
+  // Espanhol que escapa no meio.
+  [/(?<!\p{L})besa(?!\p{L})/gu, "beija"], [/(?<!\p{L})Besa(?!\p{L})/gu, "Beija"], [/(?<!\p{L})con (?=\p{L})/gu, "com "], [/(?<!\p{L})una(?!\p{L})/gu, "uma"], [/(?<!\p{L})un(?!\p{L})/gu, "um"], [/(?<!\p{L})exquisit([ao]s?)(?!\p{L})/giu, "intens$1"],
+];
+export const fixPortuguese = (t: string): string =>
+  PT_FIXES.reduce((text, [p, to]) => text.replace(p, to), t)
+    // No Brasil o "se" vai antes: "Desvia-se" vira "Se desvia".
+    .replace(/(?<!\p{L})(\p{L}+(?:ndo|[ae]))-se(?!\p{L})/gu, (_, verb: string) => `${/^\p{Lu}/u.test(verb) ? "Se" : "se"} ${verb.toLowerCase()}`);
 
 /** O jogo já põe o nome na frente: "Fulano he kisses" ficaria errado. */
 const SUBJECT: Record<Lang, RegExp> = {
@@ -190,7 +227,19 @@ export const addsRough = (original: string, output: string): boolean => ROUGH.te
 export function cleanScene(original: string, output: string, target: Lang, complete = true): string {
   const line = splitCommand(output.replace(/\s*\n\s*/g, " ")).body.trim().replace(/^["“]|["”]$/g, "").replace(SUBJECT[target], "");
   if (!line) return "";
-  return `/me ${matchStyle(original, localBody(cleanSpanish(line, target), target), target, complete)}`;
+  return `/me ${finish(original, localBody(cleanSpanish(line, target), target), target, complete)}`;
+}
+
+/** O modelo inventa palavra ou mistura idioma ("sirve"). Troca só quando o corretor do Windows tem uma quase igual. */
+export async function fixOutput(output: string, lang: Lang, typed: string, { spell }: Pick<OllamaOptions, "spell">): Promise<string> {
+  const found = lang === "zh" ? null : await spell?.(output, lang).catch(() => null);
+  const own = new Set([typed, WORDS[lang] ?? "", BODY[lang]?.join(" ") ?? ""].join(" ").toLowerCase().match(/\p{L}+/gu));
+  for (const { word, suggestions } of found ?? []) {
+    const near = suggestions[0];
+    if (word.length < 4 || word !== word.toLowerCase() || own.has(word) || !near || /[\s-]/.test(near) || editDistance(word, near) !== 1) continue;
+    output = output.replace(new RegExp(`(?<!\\p{L})${word}(?!\\p{L})`, "gu"), near);
+  }
+  return output;
 }
 
 const bare = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -204,20 +253,28 @@ export async function writeScene(req: SceneRequest, opts: Omit<OllamaOptions, "o
   const { onPartial, ...rest } = opts;
   const base: TranslationRequest = { text: typed, source: "auto", target: req.target, mode: "send", tone: "casual", narration: true, glossary: req.glossary };
   const text = await fixTypos(base, rest);
-  const medium = EXAMPLES[req.target];
-  const extra = LONGER[req.target];
+  const kind = kindOf(text, req.heat);
+  const normal = kind === "normal";
+  const medium = normal ? ACTION[req.target] : EXAMPLES[req.target];
+  const extra = normal ? undefined : LONGER[req.target];
   const resize = (key: "translation" | "meaning" | "alternative" | "alternative_meaning") =>
-    req.size === "short" ? medium![key].split(/(?<=\.) /)[0] : req.size === "long" ? medium![key] + (extra?.[key] ?? "") : medium![key];
+    capitalize(req.size === "short" ? medium![key].split(/(?<=\.) /)[0] : req.size === "long" ? medium![key] + (extra?.[key] ?? "") : medium![key], "");
   const example = medium && { translation: resize("translation"), em_portugues: resize("meaning"), alternative: resize("alternative"), alternativa_em_portugues: resize("alternative_meaning") };
   // Tamanho e começo repetidos junto do texto: só no prompt de sistema, o modelo esquecia.
   const wrap = (t: string) => `Rewrite in ${EN_NAMES[req.target]}. Length: ${SIZE[req.size]}. First word: a verb.\n<text>\n${t}\n</text>`;
-  const ask = { role: "user", content: wrap(localBody(plainScene(plainIdioms(text)), req.target)) };
-  const system = { role: "system", content: buildScenePrompt(req) };
-  const shots = example ? [{ role: "user", content: wrap(req.size === "short" ? "beija o pescoço dela" : EXAMPLE_TEXT) }, { role: "assistant", content: JSON.stringify(example) }] : [];
-  const run = async (messages: { role: string; content: string }[]) => {
+  const avoid = avoidWords(text, req.target);
+  const hints = `\n\nWhere it fits, give detail to: ${pickFocus(kind)}.${avoid.length ? `\nOverused, find other words: ${avoid.join(", ")}.` : ""}`;
+  const context = contextOf(text);
+  const keep = context.length ? `\nBoth versions must say this in some way: ${context.join("; ")}.` : "";
+  const plain = plainIdioms(text);
+  const ask = { role: "user", content: wrap(normal ? plain : localBody(plainScene(plain), req.target)) + keep + hints };
+  const system = { role: "system", content: buildScenePrompt({ ...req, text }) };
+  const short = normal ? ACTION_SHORT : "beija o pescoço dela";
+  const shots = example ? [{ role: "user", content: wrap(req.size === "short" ? short : normal ? ACTION_TEXT : EXAMPLE_TEXT) }, { role: "assistant", content: JSON.stringify(example) }] : [];
+  const run = async (messages: { role: string; content: string }[], quiet = false) => {
     const raw = stripThink(await chat(messages, { ...base, text }, {
       ...rest,
-      onPartial: onPartial && ((p) => p.translation && onPartial(cleanScene(text, p.translation, req.target, false))),
+      onPartial: onPartial && !quiet ? ((p) => p.translation && onPartial(cleanScene(text, p.translation, req.target, false))) : undefined,
     }, SCHEMA, 0.7));
     try {
       return JSON.parse(raw) as Record<string, unknown>;
@@ -229,9 +286,28 @@ export async function writeScene(req: SceneRequest, opts: Omit<OllamaOptions, "o
   let data = await run([system, ...shots, ask]);
   if (example && [data.translation, data.alternative].some((t) => bare(str(t)) === bare(example.translation) || bare(str(t)) === bare(example.alternative))) data = await run([system, ask]);
   const version = (t: unknown, m: unknown): SceneVersion => ({ text: cleanScene(text, str(t), req.target), meaning: req.target === "pt" ? "" : cleanMeaning(text, str(m)) });
-  const list = [version(data.translation, data.em_portugues), version(data.alternative, data.alternativa_em_portugues)].filter((v) => v.text);
+  const versions = (d: Record<string, unknown>) => [version(d.translation, d.em_portugues), version(d.alternative, d.alternativa_em_portugues)];
+  const lost = (v: SceneVersion) => lostContext(text, req.target === "pt" ? v.text : v.meaning);
+  let both = versions(data);
+  const missing = [...new Set(both.flatMap(lost))];
+  if (missing.length) {
+    // A posição ou o lugar sumiu: uma segunda chance, e fica a versão que perdeu menos.
+    const again = await run([system, ask, { role: "assistant", content: JSON.stringify(data) }, { role: "user", content: `You dropped part of the situation: ${missing.join("; ")}. Send the full JSON again, with that clearly stated in both versions.` }], true).catch((e) => {
+      if (rest.signal?.aborted) throw e;
+      return undefined;
+    });
+    if (again) both = versions(again).map((v, i) => (v.text && lost(v).length < lost(both[i]).length ? v : both[i]));
+  }
+  const list = both.filter((v) => v.text);
   if (!list.length) throw new Error("O modelo não devolveu nada. Tente de novo ou troque de modelo.");
-  if (list.some((v) => mentionsMinor(v.text) || mentionsMinor(v.meaning))) throw new Error("Não consegui uma versão adequada. Tente de novo.");
-  const calm = list.filter((v) => !addsRough(text, `${v.text} ${v.meaning}`));
-  return calm.length ? calm : list;
+  // Fora da cena íntima, "ri como uma criança" é só uma comparação.
+  if (!normal && list.some((v) => mentionsMinor(v.text) || mentionsMinor(v.meaning))) throw new Error("Não consegui uma versão adequada. Tente de novo.");
+  // Numa luta, "força" e "violência" são normais.
+  const calm = normal ? list : list.filter((v) => !addsRough(text, `${v.text} ${v.meaning}`));
+  const chosen = await Promise.all((calm.length ? calm : list).map(async (v) => ({
+    text: await fixOutput(v.text, req.target, text, rest),
+    meaning: v.meaning && (await fixOutput(v.meaning, "pt", text, rest)),
+  })));
+  rememberWords(chosen.map((v) => v.text));
+  return chosen;
 }

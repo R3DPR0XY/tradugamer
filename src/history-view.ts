@@ -1,6 +1,6 @@
 // Tela do histórico e gravação em history.json.
 import { isTauri } from "@tauri-apps/api/core";
-import { BaseDirectory, exists, mkdir, readTextFile, rename, writeTextFile } from "@tauri-apps/plugin-fs";
+import { BaseDirectory, mkdir, rename, writeTextFile } from "@tauri-apps/plugin-fs";
 import { $, el } from "./dom.ts";
 import {
   addEntry,
@@ -12,6 +12,7 @@ import {
   type HistoryEntry,
   type NewEntry,
 } from "./history.ts";
+import { readSaved } from "./store.ts";
 import { LANGUAGES } from "./translator.ts";
 
 const FILE = "history.json";
@@ -21,8 +22,7 @@ const PAGE = 100;
 async function loadHistory(): Promise<{ list: HistoryEntry[]; warning: string }> {
   let text: string | null = null;
   try {
-    if (!isTauri()) text = localStorage.getItem(FILE);
-    else if (await exists(FILE, appData)) text = await readTextFile(FILE, appData);
+    text = await readSaved(FILE);
     return { list: parseHistory(text === null ? [] : JSON.parse(text)), warning: "" };
   } catch {
     let warning = "Não consegui ler seu histórico. Ele começa vazio.";

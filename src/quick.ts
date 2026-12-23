@@ -102,7 +102,9 @@ async function run(text: string): Promise<TranslationResult | null> {
 }
 
 async function received() {
+  const mine = turn;
   const text = (await invoke<string>("clipboard_text")).trim().slice(0, 4000);
+  if (mine !== turn) return;
   if (!text) return say("quick-error", "Não tem texto copiado. Copie a mensagem com Ctrl+C e use o atalho de novo.");
   say("quick-original", text);
   result = await run(text);
@@ -138,7 +140,8 @@ async function send(withSlang: boolean) {
     return say("quick-error", "Não consegui copiar. Selecione o texto e use Ctrl+C.");
   }
   $("quick-hint").textContent = "Copiado. É só colar no jogo.";
-  closing = window.setTimeout(close, 1400);
+  // Já está escrevendo outra coisa: não fecha na cara da pessoa.
+  if (input.value.trim() === text) closing = window.setTimeout(close, 1400);
 }
 
 function close() {
@@ -146,9 +149,13 @@ function close() {
   void invoke("close_quick");
 }
 
+let turn = 0;
 async function open(next: Mode) {
+  const mine = ++turn;
   reset(next);
-  ({ data } = await loadData()); // as opções podem ter mudado na janela principal
+  const loaded = await loadData(); // as opções podem ter mudado na janela principal
+  if (mine !== turn) return; // o outro atalho foi apertado logo em seguida
+  ({ data } = loaded);
   document.documentElement.dataset.theme = data.theme;
   if (next === "send") write(data.send.target);
   else await received();

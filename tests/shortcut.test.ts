@@ -13,6 +13,8 @@ test("tecla sozinha ou só modificador não vira atalho", () => {
   assert.equal(press("KeyT"), "");
   assert.equal(press("KeyT", "s"), "");
   assert.equal(press("ControlLeft", "c"), "");
+  assert.equal(press("KeyC", "c"), "", "copiar continua do Windows");
+  assert.equal(press("KeyC", "cs"), "Ctrl+Shift+C");
 });
 test("valida o que veio do arquivo", () => {
   for (const ok of ["", "Ctrl+Shift+T", "F8", "Alt+Space"]) assert.ok(isShortcut(ok), ok);
